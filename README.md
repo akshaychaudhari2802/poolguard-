@@ -55,6 +55,49 @@ plus `pointer 0x… was not allocated by pool 'b'  it belongs to pool 'a'`,
 `size mismatch freeing 0x…: allocated 24 bytes, freed with 200`, and a leak list when a pool is
 destroyed with live blocks. Link with `-rdynamic` so stacks show function names.
 
+## Field mode: catching bugs in release builds
+
+ASan is for testing. Field mode is for the bugs that only show up in production. About 1 in N
+allocations is placed on its own page between two inaccessible guard pages; when it is freed its
+page becomes inaccessible too. A stale pointer or an overflow hits a locked page, the kernel raises
+SIGSEGV, poolguard prints the pool and both stacks, then the process crashes exactly as it would
+have (same signal, core dump kept; faults elsewhere go to any previously installed handler).
+
+```cpp
+#include <poolguard/field.hpp>
+poolguard::enable_field_mode();       // once, at start-up, before other threads
+opts.sample_every = 5000;             // about 1 in 5,000 allocations is guarded
+```
+
+`examples/field_demo.cpp`: an order book with one planted use-after-free, **release build**:
+
+```
+$ ./field_demo 0          # sampling off
+open notional = 119800 cents (expected 169300) -- WRONG: silent corruption      # exit 0
+
+$ ./field_demo 1          # sampling on
+poolguard field: use-after-free at 0x7fc2dc982008 (8 bytes into a 24-byte block from pool 'orders')
+  allocated at:
+    #0 ./field_demo(_Z10make_orderRN9poolguard4PoolElll+0x29)[0x559ebfdf01f9]
+    #1 ./field_demo(main+0xf8)[0x559ebfdefe98]
+  freed at:
+    #0 ./field_demo(_Z12cancel_orderRN9poolguard4PoolEP5Order+0x17)[0x559ebfdf0227]
+    #1 ./field_demo(main+0x106)[0x559ebfdefea6]
+poolguard field: the process will now crash with SIGSEGV as usual
+Segmentation fault (core dumped)
+```
+
+ASan finds the bug in testing; field mode finds it in a release binary. Cost when nothing is
+sampled: one countdown per allocation, one address-range check per free. Memory: `(2·slots + 1)`
+pages (64 slots ≈ 0.5 MiB with 4 KiB pages).
+
+Limits: Linux only. A bug is caught only when it hits a sampled block, so it pays off across many
+machines or long runs. An overflow of fewer than 16 bytes can slip through when the block size is
+not a multiple of 16 (the block is 16-aligned at the page end; GWP-ASan has the same limit).
+Pools and Slab size classes only (not Arena, not Slab large blocks). Never in real-time pools.
+Build with `-fno-optimize-sibling-calls -fno-omit-frame-pointer` for complete stacks: tail calls
+remove the caller's frame from a backtrace.
+
 ## Real-time mode
 
 For teams that may not touch the heap after start-up (automotive, industrial, medical):
