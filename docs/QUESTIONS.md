@@ -29,3 +29,10 @@ functions. Behaviour matches the pseudocode; `Pool.StackStartsAtCaller` and
 `src/constants.hpp` (`kChunkAlign`, `kRedzoneAlign`, `effective_redzone`) and
 `src/guard/report.hpp` (`emit_report`, `check_failed`, `POOLGUARD_CHECK`, `install_asan_hook`).
 The spec's tree has no home for these shared internals.
+
+## 5. M7 acceptance check cannot fail as written
+"`RealtimeNoHeap.Loop` fails if you temporarily remove the `free_.reserve` from the constructor":
+it does not, because the spec's own `add_chunk` pseudocode reserves `free_` while the constructor
+preallocates, so the constructor reserve is redundant for real-time pools. The test is not
+toothless: injecting real heap use into `deallocate` (`free_.shrink_to_fit()`) makes it fail with
+200 216 vs 216 allocations. Suggest rewording the acceptance check to that mutation.
