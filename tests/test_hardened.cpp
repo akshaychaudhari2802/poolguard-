@@ -152,3 +152,64 @@ TEST(Hardened, OffIsUnchanged) {
   EXPECT_EQ(pool.live_blocks(), 0U);
   EXPECT_EQ(pg::hardening_violations(), before);
 }
+
+// Extras: no false positives across many chunks (sorted index, ordinals, bit words), and the
+// O(log chunks) owns() agrees with the pool's contents.
+TEST(Hardened, ManyChunksNoFalsePositives) {
+  PG_ONLY_FAST();
+  const ObserveScope observe;  // a false positive would be counted, not fatal
+  pg::Pool pool(hardened_orders());
+  std::vector<void*> ps;
+  for (int i = 0; i < 2000; ++i) {
+    ps.push_back(pool.allocate(64));  // 63 chunks of 32 blocks
+  }
+  EXPECT_GE(pool.capacity_blocks(), 2000U);
+  for (std::size_t i = 0; i < ps.size(); i += 3) {
+    pool.deallocate(ps[i], 64);
+  }
+  for (std::size_t i = 0; i < ps.size(); i += 3) {
+    ps[i] = pool.allocate(64);
+  }
+  const std::set<void*> distinct(ps.begin(), ps.end());
+  EXPECT_EQ(distinct.size(), ps.size());
+  for (void* p : ps) {
+    EXPECT_TRUE(pool.owns(p));
+    EXPECT_FALSE(pool.owns(static_cast<char*>(p) + 1));
+  }
+  for (void* p : ps) {
+    pool.deallocate(p, 64);
+  }
+  EXPECT_EQ(g_seen.load(), 0);
+  EXPECT_EQ(pool.live_blocks(), 0U);
+}
+
+TEST(Hardened, RealtimePoolStillWorks) {
+  PG_ONLY_FAST();
+  alignas(64) static unsigned char buffer[1 << 16];
+  pg::BufferUpstream up(buffer, sizeof buffer);
+  pg::PoolOptions o = pg::realtime_pool_options(64, 512, up);
+  o.hardened = true;
+  pg::Pool pool(o);
+  std::vector<void*> ps;
+  while (void* p = pool.try_allocate(64)) {
+    ps.push_back(p);
+  }
+  EXPECT_EQ(ps.size(), 512U);
+  for (void* p : ps) {
+    pool.deallocate(p, 64);
+  }
+  EXPECT_EQ(pool.live_blocks(), 0U);
+}
+
+TEST(Hardened, CheckedBuildsIgnoreTheFlag) {
+  PG_ONLY_CHECKED();
+  // Checked mode already reports a double free (with stacks) through the registry.
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(hardened_orders());
+        void* p = pool.allocate(48);
+        pool.deallocate(p, 48);
+        pool.deallocate(p, 48);
+      },
+      "poolguard: double free of");
+}
