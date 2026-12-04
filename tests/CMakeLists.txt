@@ -51,6 +51,7 @@ pg_test(test_realtime test_realtime.cpp test_main.cpp)
 
 # Release only: replaces global operator new for the whole executable.
 if(NOT _pg_checked AND CMAKE_BUILD_TYPE STREQUAL "Release")
+  pg_test(test_realtime_no_heap test_realtime_no_heap.cpp test_main.cpp)
 endif()
 
 # The bug zoo: planted bugs that ASan + poolguard must catch (asan preset only).
