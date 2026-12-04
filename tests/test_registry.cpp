@@ -102,3 +102,19 @@ TEST(Registry, Describe) {
   reg.unregister_owner(a);
 #endif
 }
+
+TEST(Registry, LeakText) {
+  PG_ONLY_CHECKED();
+#if POOLGUARD_CHECKED
+  pd::Registry& reg = pd::Registry::instance();
+  const std::uint32_t a = reg.register_owner("pool", "leaky-reg");
+  reg.on_alloc(a, at(2048), 40, 24);
+  reg.on_alloc(a, at(2048 + 64), 40, 24);
+  const pgtest::CaptureReports cap;
+  reg.report_leaks(a);
+  EXPECT_NE(cap.text().find("pool 'leaky-reg' destroyed with 2 live block(s)"), std::string::npos)
+      << cap.text();
+  EXPECT_NE(cap.text().find("leaked 0x"), std::string::npos);
+  reg.unregister_owner(a);
+#endif
+}
