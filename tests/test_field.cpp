@@ -1,0 +1,94 @@
+// Field mode: sampled guard pages. Runs in debug and release; skips in asan (ASan owns SIGSEGV)
+// and when built with POOLGUARD_FIELD=OFF.
+#include <gtest/gtest.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <csignal>
+#include <cstring>
+#include <poolguard/detail/field_hooks.hpp>
+#include <poolguard/field.hpp>
+#include <poolguard/pool.hpp>
+#include <poolguard/slab.hpp>
+#include <poolguard/synchronized.hpp>
+#include <thread>
+#include <vector>
+
+namespace pg = poolguard;
+
+namespace {
+
+pg::PoolOptions orders(std::size_t sample_every, const char* name = "orders") {
+  pg::PoolOptions o;
+  o.block_size = 64;
+  o.name = name;
+  o.sample_every = sample_every;
+  return o;
+}
+
+#define FIELD_ONLY()             \
+  if (!pg::field_mode_enabled()) \
+  GTEST_SKIP() << "field mode is off (asan preset or POOLGUARD_FIELD=OFF)"
+
+}  // namespace
+
+TEST(Field, EnableOnce) {
+  FIELD_ONLY();
+  EXPECT_FALSE(pg::enable_field_mode());
+  EXPECT_TRUE(pg::field_mode_enabled());
+}
+
+TEST(Field, SampledBlocksWork) {
+  FIELD_ONLY();
+  pg::Pool pool(orders(1));
+  const pg::FieldStats before = pg::field_stats();
+  std::vector<void*> ps;
+  for (int i = 0; i < 5; ++i) {
+    void* p = pool.allocate(48);
+    EXPECT_TRUE(pg::detail::field_owns(p));
+    std::memset(p, 0x77, 48);
+    ps.push_back(p);
+  }
+  EXPECT_EQ(pool.live_blocks(), 5U);
+  for (void* p : ps) {
+    pool.deallocate(p, 48);
+  }
+  const pg::FieldStats after = pg::field_stats();
+  EXPECT_EQ(after.sampled - before.sampled, 5U);
+  EXPECT_EQ(after.live, before.live);
+  EXPECT_EQ(pool.live_blocks(), 0U);
+}
+
+TEST(Field, NotSampledWhenZero) {
+  FIELD_ONLY();
+  pg::Pool pool(orders(0));
+  std::vector<void*> ps;
+  for (int i = 0; i < 1000; ++i) {
+    ps.push_back(pool.allocate(48));
+    EXPECT_FALSE(pg::detail::field_owns(ps.back()));
+  }
+  for (void* p : ps) {
+    pool.deallocate(p, 48);
+  }
+}
+
+TEST(Field, RateIsRoughlyRight) {
+  FIELD_ONLY();
+  pg::Pool pool(orders(100));
+  const std::uint64_t before = pg::field_stats().sampled;
+  for (int i = 0; i < 100000; ++i) {
+    pool.deallocate(pool.allocate(48), 48);
+  }
+  const std::uint64_t n = pg::field_stats().sampled - before;
+  EXPECT_GE(n, 800U);
+  EXPECT_LE(n, 1200U);
+}
+
+int main(int argc, char** argv) {
+  GTEST_FLAG_SET(death_test_style, "threadsafe");  // before Init: the command line may override it
+  ::testing::InitGoogleTest(&argc, argv);
+  pg::FieldOptions o;
+  o.slots = 8;
+  (void)pg::enable_field_mode(o);
+  return RUN_ALL_TESTS();
+}
