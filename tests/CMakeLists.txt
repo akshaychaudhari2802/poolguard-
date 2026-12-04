@@ -52,7 +52,7 @@ endif()
 
 # The bug zoo: planted bugs that ASan + poolguard must catch (asan preset only).
 if(_pg_asan)
-  add_executable(zoo_tests zoo/zoo_main.cpp zoo/zoo_pool.cpp zoo/zoo_arena.cpp)
+  add_executable(zoo_tests zoo/zoo_main.cpp zoo/zoo_pool.cpp zoo/zoo_arena.cpp zoo/zoo_slab.cpp)
   poolguard_exe_options(zoo_tests)
   target_include_directories(zoo_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(zoo_tests PRIVATE GTest::gtest)
