@@ -6,8 +6,16 @@ Pools hide memory bugs: they take one big chunk from `malloc` and hand out piece
 ASan only sees "memory inside a live block" when code keeps using a piece after giving it back.
 poolguard's pools tell ASan exactly which bytes are in use and add a report naming **which pool,
 which block, where it was allocated and where it was freed**. In release builds the checks are not
-compiled at all — except **field mode**, a sampled guard-page detector (the GWP-ASan idea, moved
-inside the pool) that catches use-after-free in production binaries.
+compiled at all — except two release-build modes: **hardened mode**, which catches every double
+free, foreign free and interior free with one line and a trap, and **field mode**, a sampled
+guard-page detector (the GWP-ASan idea, moved inside the pool) that catches use-after-free in
+production binaries.
+
+| Mode | Where it runs | What it catches | Cost |
+|---|---|---|---|
+| Checked (+ ASan) | tests and CI | everything, with call stacks | big (testing only) |
+| Hardened | release builds | double free, foreign free, interior free — every time | a few ns per allocate/free |
+| Field | production, sampled | use-after-free and overflow on about 1 in N blocks | ~0 when nothing is sampled |
 
 Every project re-solves this by hand for its own pool:
 [Bitcoin Core](https://github.com/bitcoin/bitcoin/pull/31166) (2025, manual poisoning of its pool
@@ -147,6 +155,68 @@ Pools and Slab size classes only (not Arena, not Slab large blocks). Never in re
 Build with `-fno-optimize-sibling-calls -fno-omit-frame-pointer` for complete stacks: tail calls
 remove the caller's frame from a backtrace.
 
+## Hardened release mode: bad frees stop the program, every time
+
+A double free in a pool is quietly catastrophic: the block goes onto the free stack twice, so the
+next two allocations return the same memory — one block, two owners — and the crash shows up days
+later in unrelated code. Hardened mode keeps one bit per block and a sorted index of chunks
+**outside** the blocks (so a stray write through a dangling pointer cannot erase them, unlike an
+in-block marker such as glibc tcache's), and checks every free in O(log chunks):
+
+```cpp
+poolguard::PoolOptions opts;
+opts.hardened = true;     // or build with -DPOOLGUARD_HARDENED=ON to make it the default
+```
+
+`examples/hardened_demo.cpp`, **release build**:
+
+```
+$ ./hardened_demo off
+hardened: off
+allocated a = 0x55a6619e1c40, b = 0x55a6619e1c80
+freed a
+freed a again (the bug)
+next two allocations: 0x55a6619e1c40 and 0x55a6619e1c40  -> the same block: one block, two owners
+
+$ ./hardened_demo on
+hardened: on
+allocated a = 0x564ddac2cc80, b = 0x564ddac2ccc0
+freed a
+poolguard hardened: double free of 0x564ddac2cc80 in pool 'orders'
+Illegal instruction (core dumped)
+```
+
+The three messages:
+
+```
+poolguard hardened: double free of 0x7f3a2c001040 in pool 'orders'
+poolguard hardened: free of 0x7f3a2c001050, which points inside a block of pool 'orders'
+poolguard hardened: free of 0x7ffd5e3c8a10, which pool 'orders' does not own (wrong pool or wrong size?)
+```
+
+What a failed check does follows C++26 contracts (P2900) vocabulary:
+
+```cpp
+poolguard::set_hardening_mode(poolguard::HardeningMode::kObserve);  // default: kEnforce
+poolguard::set_violation_handler(&my_handler);  // nullptr = the built-in one-line message
+std::uint64_t n = poolguard::hardening_violations();
+```
+
+* **enforce** (default): print one line (built with `write(2)`, no `malloc`/`printf`), then
+  `__builtin_trap()` — the process stops at the bad free, core dump kept.
+* **observe**: report, count, and drop the bad free. Safe to keep running: a dropped double free
+  changes nothing, a dropped foreign free never touches the pool, a dropped interior free leaves
+  that block allocated (a leak, not corruption). Turn hardening on in production in observe mode,
+  watch the counter, then switch to enforce.
+
+Scope: `Pool` and every `Slab` size class (a Slab block freed with the wrong size lands in another
+class's pool and is reported as "does not own"). Not `Arena` (it never frees single blocks) and
+not Slab large blocks (they go straight to upstream). Real-time pools stay real-time: the bitmap
+and index are sized in the constructor (`RealtimeNoHeap.LoopHardened` proves zero heap calls), and
+a one-chunk pool's lookup is O(1). Checked builds ignore the flag: they already catch all three,
+with call stacks. Same idea as libc++'s production `fast` hardening mode (`valid-deallocation`)
+and C++26 standard library hardening (P3471), applied to a custom pool.
+
 ## Benchmarks
 
 Nanoseconds per operation (median CPU time of 5 repetitions ÷ 2000: each iteration allocates
@@ -194,17 +264,20 @@ Ubuntu 24.04, 2026-12-02. Raw data: `build/release/bench/bench.json` from
 
 ## Build modes
 
-| | Fast (release) | Checked (debug) | Checked + ASan |
-|---|---|---|---|
-| Redzones, quarantine | – | yes | yes |
-| Double-free / foreign-pointer / size checks, stacks, leak list | – | yes | yes |
-| Poisoning, ASan report hook | – | – | yes |
-| Field mode (sampled guard pages) | yes | yes | – (ASan owns SIGSEGV) |
+| | Fast (release) | Hardened (release) | Checked (debug) | Checked + ASan |
+|---|---|---|---|---|
+| Redzones, quarantine | – | – | yes | yes |
+| Double-free / foreign-pointer / size checks, stacks, leak list | – | – | yes | yes |
+| Double / foreign / interior free: one line, then trap (or observe) | – | yes | (full reports) | (full reports) |
+| Poisoning, ASan report hook | – | – | – | yes |
+| Field mode (sampled guard pages) | yes | yes | yes | – (ASan owns SIGSEGV) |
 
 Modes are fixed at configure time (`POOLGUARD_CHECKS=AUTO|ON|OFF`, `POOLGUARD_SANITIZER=none|address`,
-`POOLGUARD_VALGRIND`, `POOLGUARD_FIELD`) in a generated `config.hpp`. A file compiled with a
+`POOLGUARD_VALGRIND`, `POOLGUARD_FIELD`, `POOLGUARD_HARDENED`) in a generated `config.hpp`. A file compiled with a
 different ASan setting stops with an `#error`; a program built against the wrong library mode
-fails to link. Presets: `debug`, `asan` (ASan + UBSan), `release`, `tsan`, `tidy`, `valgrind`.
+fails to link. Presets: `debug`, `asan` (ASan + UBSan), `release`, `hardened` (release with
+`-DPOOLGUARD_HARDENED=ON`), `tsan`, `tidy`, `valgrind`. `POOLGUARD_HARDENED` only sets the default
+of `PoolOptions::hardened` / `SlabOptions::hardened`; it changes no class layout.
 
 ## Real-time mode
 
