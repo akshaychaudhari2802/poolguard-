@@ -103,3 +103,10 @@ Segmentation fault (exit 139)
 ```
 Found while verifying: `-O3` turned `cancel_order`'s final call into a tail call and its frame
 vanished; the demo is built with `-fno-optimize-sibling-calls` (QUESTIONS #7).
+
+## M10 — Valgrind
+Memcheck mempool client requests next to every ASan call (`src/guard/poison.hpp`). All unit-test
+executables run clean under `valgrind --error-exitcode=99 --leak-check=full`, and
+`zoo_valgrind_uaf` reports `Invalid write of size 1`. Found while verifying: the field-mode
+alternate signal stack was "definitely lost" (its only reference was in the kernel); it is now
+kept in a global.
