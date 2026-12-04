@@ -52,10 +52,17 @@ set(_pg_field 0)
 if(POOLGUARD_FIELD AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(_pg_field 1)
 endif()
+# Hardened release mode (M10): only the default of PoolOptions/SlabOptions::hardened. It does not
+# change any class layout, and checked builds ignore it (they already check everything).
+option(POOLGUARD_HARDENED "Default PoolOptions::hardened to true (catch bad frees in release)" OFF)
+set(_pg_hardened 0)
+if(POOLGUARD_HARDENED)
+  set(_pg_hardened 1)
+endif()
 configure_file(include/poolguard/config.hpp.in
                ${PROJECT_BINARY_DIR}/include/poolguard/config.hpp @ONLY)
 message(STATUS "poolguard: checked=${_pg_checked} asan=${_pg_asan} "
-               "valgrind=${_pg_valgrind} field=${_pg_field}")
+               "valgrind=${_pg_valgrind} field=${_pg_field} hardened-default=${_pg_hardened}")
 
 # ---------------------------------------------------------------------------
 # Warnings (INTERFACE target, linked PRIVATE everywhere)
