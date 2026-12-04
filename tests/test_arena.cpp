@@ -74,3 +74,39 @@ TEST(Arena, MaxTotal) {
   EXPECT_EQ(last, nullptr);
   EXPECT_LE(arena.bytes_reserved(), 4096U);
 }
+
+TEST(Arena, ResetKeepsFirst) {
+  pg::ArenaOptions o;
+  o.initial_chunk = 1024;
+  pg::Arena arena(o);
+  for (int i = 0; i < 50; ++i) {
+    (void)arena.allocate(100);
+  }
+  EXPECT_GT(arena.bytes_reserved(), 1024U);
+  arena.reset();
+  EXPECT_EQ(arena.bytes_reserved(), 1024U);
+  EXPECT_EQ(arena.bytes_used(), 0U);
+}
+
+TEST(Arena, ResetReuses) {
+  pg::Arena arena;
+  void* first = arena.allocate(64);
+  (void)arena.allocate(128);
+  arena.reset();
+  EXPECT_EQ(arena.allocate(64), first);
+}
+
+TEST(Arena, PreallocateNoGrowth) {
+  pg::CountingUpstream up(pg::heap_upstream());
+  pg::ArenaOptions o;
+  o.initial_chunk = 4096;
+  o.max_total = 4096;
+  o.preallocate = true;
+  o.upstream = &up;
+  pg::Arena arena(o);
+  EXPECT_EQ(up.allocations(), 1U);
+  while (arena.try_allocate(100) != nullptr) {
+  }
+  EXPECT_EQ(arena.try_allocate(100), nullptr);
+  EXPECT_EQ(up.allocations(), 1U);
+}
