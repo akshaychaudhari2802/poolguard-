@@ -67,3 +67,9 @@ pool 'slab/256'".
 `PmrResource` costs one virtual call per operation — the price of runtime polymorphism in
 `std::pmr`. `Synchronized<A>` is one mutex around every call, the same model as
 `std::pmr::synchronized_pool_resource`; TSan is clean on 8 threads × 100 000 operations.
+
+## M7 — Real-time mode
+Not a class: options that preallocate exactly one chunk from a `BufferUpstream` and never grow.
+`RealtimeNoHeap.Loop` replaces all global `operator new` forms and proves zero heap calls in
+100 000 cycles in release. The spec's mutation check (remove the constructor reserve) cannot fail
+by construction (QUESTIONS #5); a stronger mutation (heap use in `deallocate`) does fail.
