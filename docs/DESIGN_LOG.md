@@ -104,14 +104,30 @@ Segmentation fault (exit 139)
 Found while verifying: `-O3` turned `cancel_order`'s final call into a tail call and its frame
 vanished; the demo is built with `-fno-optimize-sibling-calls` (QUESTIONS #7).
 
-## M10 — Valgrind
+## M10 — Hardened release mode (the 2026 addition)
+A release-build switch (`PoolOptions::hardened`, default from `-DPOOLGUARD_HARDENED=ON`) that
+catches double, foreign and interior frees on every call. State lives outside the blocks: a sorted
+`ChunkRef` index (binary search, O(log chunks); it also made `owns()` O(log chunks) in every mode)
+and one bit per slot. Both grow only inside `add_chunk`'s existing `try` block, so `deallocate`
+stays `noexcept` and allocation-free, and real-time pools keep their no-heap guarantee
+(`RealtimeNoHeap.LoopHardened`). Enforce/observe follow C++26 contracts wording; the default
+handler reuses field mode's async-signal-safe text helpers (moved to `src/guard/sigsafe_text.hpp`)
+and traps with `__builtin_trap()`. The whole existing suite passes in the `hardened` preset (111
+tests), so there are no false positives; disabling the check makes 5 of the 6 spec tests fail.
+Cost in the end-to-end verification run: +3.3 to +4.7 ns per operation over the unhardened pool (2.2–2.6×
+`BM_Pool`). Two optimisations were tried and dropped because the benchmark did not move: Lemire's
+fastmod instead of `%`/`/` by the stride (division is not the bottleneck), and a one-chunk fast
+path skipping the binary search. The likely cost is the read-modify-write chain on the bitmap
+word (consecutive slots share a word) plus the extra lookups on both allocate and free.
+
+## M11 — Valgrind (was M10 before the hardened-mode addition)
 Memcheck mempool client requests next to every ASan call (`src/guard/poison.hpp`). All unit-test
 executables run clean under `valgrind --error-exitcode=99 --leak-check=full`, and
 `zoo_valgrind_uaf` reports `Invalid write of size 1`. Found while verifying: the field-mode
 alternate signal stack was "definitely lost" (its only reference was in the kernel); it is now
 kept in a global.
 
-## M11 — Benchmarks and release
+## M12 — Benchmarks and release (was M11)
 Benchmarks, install rules + `find_package(poolguard)` consumer test, README, CI; full matrix in the
 README. Found while verifying:
 * Clang 18 rejected the sized aligned `operator delete` (no sized deallocation before Clang 19) in
