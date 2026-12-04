@@ -21,3 +21,24 @@ TEST(Slab, ClassIndex) {
   }
   EXPECT_EQ(S::kClassCount, 12U);
 }
+
+TEST(Slab, RoundTrip) {
+  pg::Slab slab;
+  for (std::size_t size = 1; size <= 2048; ++size) {
+    void* p = slab.allocate(size);
+    ASSERT_NE(p, nullptr);
+    std::memset(p, 0x5a, size);
+    slab.deallocate(p, size);
+  }
+  EXPECT_EQ(slab.live_large(), 0U);
+}
+
+TEST(Slab, LargeAligned) {
+  pg::Slab slab;
+  void* p = slab.allocate(5000, 256);
+  EXPECT_EQ(reinterpret_cast<std::uintptr_t>(p) % 256, 0U);
+  EXPECT_EQ(slab.live_large(), 1U);
+  std::memset(p, 1, 5000);
+  slab.deallocate(p, 5000, 256);
+  EXPECT_EQ(slab.live_large(), 0U);
+}
