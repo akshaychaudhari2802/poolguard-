@@ -74,3 +74,27 @@ TEST(Pool, FirstAscending) {
     pool.deallocate(p, 8);
   }
 }
+
+TEST(Pool, TooBig) {
+  pg::Pool pool(opts64());
+  EXPECT_THROW((void)pool.allocate(65), std::bad_alloc);
+  EXPECT_EQ(pool.try_allocate(65), nullptr);
+}
+
+TEST(Pool, AlignTooBig) {
+  if (pg::kMaxAlign != 16) {
+    GTEST_SKIP() << "assumes kMaxAlign == 16";
+  }
+  pg::Pool pool(opts64());
+  EXPECT_EQ(pool.try_allocate(8, 64), nullptr);
+  EXPECT_EQ(pool.try_allocate(8, 0), nullptr);
+  EXPECT_EQ(pool.try_allocate(8, 3), nullptr);
+}
+
+TEST(Pool, ZeroSize) {
+  pg::Pool pool(opts64());
+  void* p = pool.allocate(0);
+  EXPECT_NE(p, nullptr);
+  pool.deallocate(p, 0);
+  EXPECT_EQ(pool.live_blocks(), 0U);
+}
