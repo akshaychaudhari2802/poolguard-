@@ -70,3 +70,12 @@ toothless: injecting real heap use into `deallocate` (`free_.shrink_to_fit()`) m
   nothing, so the prescribed `VALGRIND_CREATE_MEMPOOL` stays.
 * The valgrind CTest runs skip `Sync.ManyThreads`, `Field.Threads` and `Field.RateIsRoughlyRight`
   (memcheck serialises threads; minutes each). TSan and the normal runs cover them.
+
+## 9. Tests added beyond the spec's lists
+`Smoke.StatusStrings`, `Math.*`, `Stack.EmptyStackSaysSo`, `Pool.Preallocate`, `Pool.Invariants`,
+`Pool.StackStartsAtCaller`, `Pool.WrongPoolSaysWhichOwner`, `Arena.RejectsBadOptions`,
+`Arena.UsedCountsPaddingAndRedzones`, `Arena.DeallocateThenResetIsFine`, `Slab.NamesItsPools`,
+`Sync.TryAllocate`, `Realtime.BytesHelperOverflowIsZero`, `Realtime.NeverSamples`,
+`CApi.NotOwnedInEveryMode`, `Field.DescribeOutsideRegionIsFalse`, the examples and
+`field_demo.*` as CTests, and `consumer.find_package` (M11).
+`Stack.*` run in every mode because `stack.cpp` is compiled in every mode since M9.
