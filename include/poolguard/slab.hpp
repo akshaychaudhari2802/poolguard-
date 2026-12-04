@@ -19,6 +19,7 @@ struct SlabOptions {
   std::size_t redzone = 16;
   const char* name = "slab";
   std::size_t sample_every = 0;  // field mode (M9), passed to every size-class pool
+  bool hardened = POOLGUARD_HARDENED_DEFAULT != 0;  // hardened mode (M10), passed to every pool
 };
 
 class Slab {

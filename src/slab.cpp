@@ -32,6 +32,7 @@ Slab::Slab(const SlabOptions& options)
     po.quarantine_bytes = options.quarantine_bytes / kClassCount;
     po.redzone = options.redzone;
     po.sample_every = options.sample_every;
+    po.hardened = options.hardened;
     const std::string n = name_ + "/" + std::to_string(size);
     po.name = n.c_str();  // Pool copies it
     pools_.push_back(std::make_unique<Pool>(po));
