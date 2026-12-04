@@ -18,3 +18,39 @@ resource),
 (`LifoAlloc` poisons with `MOZ_MAKE_MEM_NOACCESS`) and
 [WebKit](https://github.com/WebKit/WebKit/blob/main/Source/WTF/wtf/Bag.h) (ASan annotations
 across its allocators). poolguard solves it once.
+
+## The bug zoo: what a report looks like
+
+Planted bugs (`tests/zoo/`) — use after free, double free, overflow into the redzone, arena use
+after `reset()`, size mismatch, foreign pointer. With poolguard in an ASan build every one stops
+with a report. The same use-after-free on a plain 30-line pool (`Zoo.NaiveMisses`) exits 0.
+
+```
+==3895==ERROR: AddressSanitizer: use-after-poison on address 0x52b000000220 ...
+WRITE of size 1 at 0x52b000000220 thread T0
+    #0 0x558a780b25ea in main uaf.cpp:9
+    ...
+poolguard: address 0x52b000000220 is inside block [0x52b000000210, +48) of pool 'orders' (state: freed)
+  allocated at:
+    #0 ./uaf(_Z10make_orderRN9poolguard4PoolE+0x4e)[0x5644a571f24e]
+    #1 ./uaf(main+0x2d8)[0x5644a571f54a]
+  freed at:
+    #0 ./uaf(_Z12cancel_orderRN9poolguard4PoolEPc+0x56)[0x5644a571f2b6]
+    #1 ./uaf(main+0x2f8)[0x5644a571f56a]
+```
+
+Misuse caught without ASan (any checked build), reported through a replaceable sink, then abort:
+
+```
+poolguard: double free of 0x561d36982c90 (size 40) in pool 'orders'
+  allocated at:
+    #0 main+0xc1 [./df]
+  first freed at:
+    #0 main+0xe8 [./df]
+  freed again at:
+    #0 main+0x108 [./df]
+```
+
+plus `pointer 0x… was not allocated by pool 'b'  it belongs to pool 'a'`,
+`size mismatch freeing 0x…: allocated 24 bytes, freed with 200`, and a leak list when a pool is
+destroyed with live blocks. Link with `-rdynamic` so stacks show function names.
