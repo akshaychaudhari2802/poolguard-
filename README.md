@@ -237,3 +237,11 @@ guarantee is for fast builds. `realtime_pool_bytes(block, count)` says how big t
   over-aligned requests go to upstream.
 * Upstreams: `heap_upstream()` (aligned `operator new`), `BufferUpstream` (a fixed buffer),
   `CountingUpstream` (test helper). All allocators are single-threaded; wrap in `Synchronized<>`.
+
+## Limitations
+
+* Not a `malloc` replacement; no lock-free or thread-local caches (v1).
+* Release builds give no memory-safety guarantee; field mode is sampling.
+* ASan and Valgrind cannot be used together. Under Valgrind, memcheck reports pool use-after-free
+  as `Invalid read/write` but describes the address as inside the enclosing chunk.
+* Call stacks use glibc `backtrace()`; elsewhere reports print `(no stack available)`.
