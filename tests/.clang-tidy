@@ -1,0 +1,8 @@
+# Tests inherit the library rules. GoogleTest macros inflate complexity and expand to gotos and
+# owning raw pointers, and test code intentionally does unsafe things (planted bugs).
+InheritParentConfig: true
+Checks: >
+  -readability-function-cognitive-complexity,-cppcoreguidelines-avoid-goto,
+  -cppcoreguidelines-pro-type-const-cast,-cppcoreguidelines-special-member-functions,
+  -misc-use-anonymous-namespace,-cert-err58-cpp,-readability-function-size,
+  -performance-inefficient-vector-operation
