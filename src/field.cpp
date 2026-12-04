@@ -28,6 +28,7 @@ std::atomic<std::uintptr_t> g_field_end{0};
 #include <system_error>
 
 #include "guard/report.hpp"
+#include "guard/sigsafe_text.hpp"
 #include "guard/stack.hpp"
 
 namespace poolguard {
@@ -75,60 +76,6 @@ void fifo_push(FieldRegion* r, std::uint32_t i) noexcept {
   r->fifo[(r->fifo_head + r->fifo_count) % r->slots] = i;
   ++r->fifo_count;
 }
-
-// ------------------------------------------------------- async-signal-safe text building
-struct Buf {
-  char text[1024] = {};
-  std::size_t len = 0;
-};
-
-void put(Buf* b, char c) noexcept {
-  if (b->len + 1 < sizeof b->text) {
-    b->text[b->len++] = c;  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index):
-                            // bounds-checked on this line
-  }
-}
-
-void append_str(Buf* b, const char* s) noexcept {
-  for (; *s != '\0'; ++s) {
-    put(b, *s);
-  }
-}
-
-void append_dec(Buf* b, std::uint64_t v) noexcept {
-  std::uint64_t div = 1;
-  while (v / div >= 10) {
-    div *= 10;
-  }
-  for (; div > 0; div /= 10) {
-    put(b, static_cast<char>('0' + (v / div) % 10));
-  }
-}
-
-void append_hex(Buf* b, std::uintptr_t v) noexcept {
-  append_str(b, "0x");
-  int shift = 0;
-  while (shift + 4 < static_cast<int>(8 * sizeof v) && (v >> (shift + 4)) != 0) {
-    shift += 4;
-  }
-  for (; shift >= 0; shift -= 4) {
-    const auto d = static_cast<unsigned>((v >> shift) & 0xfU);
-    put(b, static_cast<char>(d < 10 ? '0' + d : 'a' + (d - 10)));
-  }
-}
-
-void write_raw(int fd, const char* s, std::size_t n) noexcept {
-  while (n > 0) {
-    const ssize_t w = ::write(fd, s, n);
-    if (w <= 0) {
-      return;
-    }
-    s += w;
-    n -= static_cast<std::size_t>(w);
-  }
-}
-
-void write_buf(int fd, const Buf& b) noexcept { write_raw(fd, b.text, b.len); }
 
 // "16 bytes into" / "0 bytes past the end of" / "1 bytes before"
 void append_offset(Buf* b, std::uintptr_t a, const FieldSlot& s) noexcept {
