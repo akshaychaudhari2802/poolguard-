@@ -72,6 +72,7 @@ pg::PoolOptions pool_opts(std::size_t size, std::size_t sample_every = 0) {
   o.block_size = size;
   o.blocks_per_chunk = kBatch;
   o.sample_every = sample_every;
+  o.hardened = false;  // BM_Pool stays unhardened even when built with -DPOOLGUARD_HARDENED=ON
   return o;
 }
 
@@ -99,6 +100,16 @@ void BM_NaivePool(benchmark::State& state) {
 void BM_Pool(benchmark::State& state) {
   const std::size_t n = arg_size(state);
   pg::Pool pool(pool_opts(n));
+  batch(
+      state, [&](std::size_t) { return pool.allocate(n); },
+      [&](void* p, std::size_t) { pool.deallocate(p, n); });
+}
+
+void BM_PoolHardened(benchmark::State& state) {  // same work as BM_Pool, hardened = true
+  const std::size_t n = arg_size(state);
+  pg::PoolOptions o = pool_opts(n);
+  o.hardened = true;
+  pg::Pool pool(o);
   batch(
       state, [&](std::size_t) { return pool.allocate(n); },
       [&](void* p, std::size_t) { pool.deallocate(p, n); });
@@ -195,6 +206,7 @@ BENCHMARK(BM_Malloc)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_NewDelete)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_NaivePool)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_Pool)->Arg(32)->Arg(64)->Arg(256);
+BENCHMARK(BM_PoolHardened)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolSampled)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolViaPmr)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PmrUnsyncPool)->Arg(32)->Arg(64)->Arg(256);
