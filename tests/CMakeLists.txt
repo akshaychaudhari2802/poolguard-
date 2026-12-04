@@ -72,3 +72,20 @@ if(_pg_asan)
   gtest_discover_tests(zoo_tests DISCOVERY_TIMEOUT 120 ${_pg_gtest_args}
     PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:halt_on_error=1")
 endif()
+
+# Valgrind preset: every unit-test executable again under memcheck, plus one planted bug.
+if(_pg_valgrind)
+  find_program(POOLGUARD_VALGRIND_EXE valgrind REQUIRED)
+  foreach(_t ${POOLGUARD_UNIT_TESTS} test_c_api)
+    # Death tests re-execute the binary natively; Sync.ManyThreads is covered by the tsan preset
+    # (memcheck serialises threads and would take minutes).
+    add_test(NAME valgrind.${_t}
+      COMMAND ${POOLGUARD_VALGRIND_EXE} --error-exitcode=99 --leak-check=full --quiet
+              $<TARGET_FILE:${_t}> --gtest_filter=-Sync.ManyThreads:Field.Threads:Field.RateIsRoughlyRight)
+  endforeach()
+  add_executable(zoo_valgrind_uaf zoo/zoo_valgrind_uaf.cpp)
+  poolguard_exe_options(zoo_valgrind_uaf)
+  add_test(NAME zoo_valgrind_uaf
+    COMMAND ${POOLGUARD_VALGRIND_EXE} --error-exitcode=0 $<TARGET_FILE:zoo_valgrind_uaf>)
+  set_tests_properties(zoo_valgrind_uaf PROPERTIES PASS_REGULAR_EXPRESSION "Invalid (read|write)")
+endif()
