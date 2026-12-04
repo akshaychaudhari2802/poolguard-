@@ -14,6 +14,17 @@ GitHub only runs workflows from the repository root, so CI is
 `poolguard/.github/workflows/ci.yml`. Moving poolguard to its own repo = move the folder, move the
 workflow into it, drop `working-directory` and the `paths:` filters.
 
+## 3. Stacks start at the user's call site (not a fixed `skip`)  — QUESTION(#3)
+With a fixed `skip`, reports showed `#0 Pool::try_allocate  #1 Pool::allocate  #2 make_order`, and
+in release builds inlining/tail calls changed the depth. Fix: each public entry point passes its own
+return address (`__builtin_return_address(0)`, macro `POOLGUARD_CALLER()`), and `capture_stack`
+drops every frame above the one that returns to it; it falls back to the spec's `skip` when the
+address is not found (other compilers, LTO inlining). This added, all private:
+`Pool::allocate_from/deallocate_from`, `Arena::allocate_from`, `Slab::allocate_from`, a
+`friend class Slab;` in `Pool`, and a defaulted `caller` parameter on the Registry and field-hook
+functions. Behaviour matches the pseudocode; `Pool.StackStartsAtCaller` and
+`Field.UseAfterFreeKills` fail if the trimming is removed (checked by mutation).
+
 ## 4. Extra private headers
 `src/constants.hpp` (`kChunkAlign`, `kRedzoneAlign`, `effective_redzone`) and
 `src/guard/report.hpp` (`emit_report`, `check_failed`, `POOLGUARD_CHECK`, `install_asan_hook`).
