@@ -192,6 +192,20 @@ Ubuntu 24.04, 2026-12-02. Raw data: `build/release/bench/bench.json` from
   1 in 10,000 or rarer keeps it under 10% here. (GWP-ASan samples `malloc`, which costs 5–13 ns, so
   the same sampling cost is relatively smaller there.)
 
+## Build modes
+
+| | Fast (release) | Checked (debug) | Checked + ASan |
+|---|---|---|---|
+| Redzones, quarantine | – | yes | yes |
+| Double-free / foreign-pointer / size checks, stacks, leak list | – | yes | yes |
+| Poisoning, ASan report hook | – | – | yes |
+| Field mode (sampled guard pages) | yes | yes | – (ASan owns SIGSEGV) |
+
+Modes are fixed at configure time (`POOLGUARD_CHECKS=AUTO|ON|OFF`, `POOLGUARD_SANITIZER=none|address`,
+`POOLGUARD_VALGRIND`, `POOLGUARD_FIELD`) in a generated `config.hpp`. A file compiled with a
+different ASan setting stops with an `#error`; a program built against the wrong library mode
+fails to link. Presets: `debug`, `asan` (ASan + UBSan), `release`, `tsan`, `tidy`, `valgrind`.
+
 ## Real-time mode
 
 For teams that may not touch the heap after start-up (automotive, industrial, medical):
