@@ -163,6 +163,56 @@ TEST(Field, WrongPoolDies) {
       "freed through pool 'b' but allocated from pool 'a'");
 }
 
+TEST(Field, FullFallsBack) {
+  FIELD_ONLY();
+  pg::Pool pool(orders(1));
+  const pg::FieldStats before = pg::field_stats();
+  std::vector<void*> ps;
+  int in_region = 0;
+  for (int i = 0; i < 20; ++i) {
+    ps.push_back(pool.allocate(48));
+    if (pg::detail::field_owns(ps.back())) {
+      ++in_region;
+    }
+  }
+  EXPECT_EQ(in_region, 8);
+  EXPECT_EQ(pg::field_stats().skipped_full - before.skipped_full, 12U);
+  for (void* p : ps) {
+    pool.deallocate(p, 48);
+  }
+  EXPECT_EQ(pool.live_blocks(), 0U);
+}
+
+TEST(Field, ReusesOldestFreed) {
+  FIELD_ONLY();
+  pg::detail::field_set_placement_for_tests(pg::FieldPlacement::kLeft);
+  pg::Pool pool(orders(1));
+  std::vector<void*> ps;
+  for (int i = 0; i < 8; ++i) {
+    ps.push_back(pool.allocate(48));
+  }
+  pool.deallocate(ps[0], 48);
+  pool.deallocate(ps[1], 48);
+  void* next = pool.allocate(48);
+  EXPECT_EQ(next, ps[0]);  // left-aligned: same data page means the same pointer
+  pool.deallocate(next, 48);
+  for (std::size_t i = 2; i < ps.size(); ++i) {
+    pool.deallocate(ps[i], 48);
+  }
+  pg::detail::field_set_placement_for_tests(pg::FieldPlacement::kAlternate);
+}
+
+TEST(Field, OwnsGuarded) {
+  FIELD_ONLY();
+  pg::Pool pool(orders(1));
+  pg::Pool const other(orders(1, "other"));
+  void* g = pool.allocate(48);
+  ASSERT_TRUE(pg::detail::field_owns(g));
+  EXPECT_TRUE(pool.owns(g));
+  EXPECT_FALSE(other.owns(g));
+  pool.deallocate(g, 48);
+}
+
 int main(int argc, char** argv) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");  // before Init: the command line may override it
   ::testing::InitGoogleTest(&argc, argv);
