@@ -1,0 +1,27 @@
+#pragma once
+#define POOLGUARD_CHECKED @_pg_checked@
+#define POOLGUARD_ASAN @_pg_asan@
+#define POOLGUARD_VALGRIND @_pg_valgrind@
+#define POOLGUARD_FIELD @_pg_field@
+#define POOLGUARD_VERSION_STRING "@PROJECT_VERSION@"
+
+#if defined(__SANITIZE_ADDRESS__)
+#  define POOLGUARD_DETECTED_ASAN 1
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+#    define POOLGUARD_DETECTED_ASAN 1
+#  endif
+#endif
+#ifndef POOLGUARD_DETECTED_ASAN
+#  define POOLGUARD_DETECTED_ASAN 0
+#endif
+#if POOLGUARD_ASAN != POOLGUARD_DETECTED_ASAN
+#  error "poolguard: this file and the library disagree about -fsanitize=address"
+#endif
+
+// Link-time guard: the library defines exactly one of these functions
+// (src/guard/mode_check.cpp). A program built with other settings fails to link.
+extern "C" int poolguard_mode_checked@_pg_checked@_asan@_pg_asan@(void);
+namespace poolguard { namespace detail {  // NOLINT(modernize-concat-nested-namespaces): prescribed exact content
+inline const int mode_check = poolguard_mode_checked@_pg_checked@_asan@_pg_asan@();
+} }
