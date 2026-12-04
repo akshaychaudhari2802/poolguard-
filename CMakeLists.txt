@@ -131,3 +131,7 @@ install(FILES ${PROJECT_BINARY_DIR}/poolguardConfig.cmake
 # ---------------------------------------------------------------------------
 # Tests, benchmarks, examples
 # ---------------------------------------------------------------------------
+if(POOLGUARD_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
