@@ -84,6 +84,50 @@ TEST(Field, RateIsRoughlyRight) {
   EXPECT_LE(n, 1200U);
 }
 
+TEST(Field, UseAfterFreeKills) {
+  FIELD_ONLY();
+  EXPECT_EXIT(
+      {
+        pg::detail::field_set_placement_for_tests(pg::FieldPlacement::kLeft);
+        pg::Pool pool(orders(1));
+        void* p = pool.allocate(48);
+        pool.deallocate(p, 48);
+        volatile char* v = static_cast<char*>(p);
+        v[0] = 1;
+      },
+      ::testing::KilledBySignal(SIGSEGV),
+      "poolguard field: use-after-free at 0x[0-9a-f]+ \\(0 bytes into a 48-byte block from pool "
+      "'orders'\\).*allocated at:.    #0 [^\n]*UseAfterFreeKills.*freed at:.    #0 "
+      "[^\n]*UseAfterFreeKills");
+}
+
+TEST(Field, OverflowKills) {
+  FIELD_ONLY();
+  EXPECT_EXIT(
+      {
+        pg::detail::field_set_placement_for_tests(pg::FieldPlacement::kRight);
+        pg::Pool pool(orders(1));
+        void* p = pool.allocate(48);
+        volatile char* v = static_cast<char*>(p);
+        v[48] = 1;
+      },
+      ::testing::KilledBySignal(SIGSEGV),
+      "heap-buffer-overflow.*0 bytes past the end of a 48-byte block");
+}
+
+TEST(Field, UnderflowKills) {
+  FIELD_ONLY();
+  EXPECT_EXIT(
+      {
+        pg::detail::field_set_placement_for_tests(pg::FieldPlacement::kLeft);
+        pg::Pool pool(orders(1));
+        void* p = pool.allocate(48);
+        volatile char* v = static_cast<char*>(p);
+        v[-1] = 1;
+      },
+      ::testing::KilledBySignal(SIGSEGV), "heap-buffer-underflow.*1 bytes before a 48-byte block");
+}
+
 int main(int argc, char** argv) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");  // before Init: the command line may override it
   ::testing::InitGoogleTest(&argc, argv);
