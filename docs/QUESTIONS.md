@@ -42,3 +42,16 @@ toothless: injecting real heap use into `deallocate` (`free_.shrink_to_fit()`) m
   not enable sized deallocation by default, so the sized form did not compile with clang-18.
 * `heap_upstream()` builds the object with placement new in static storage instead of
   `new HeapUpstream`: same "never destroyed" effect, but cannot throw inside a `noexcept` function.
+
+## 7. Field mode details  — QUESTION(#7)
+* A fault on the data page of a never-used slot is reported as `wild access` (there is no block
+  to describe), not `invalid access`.
+* Misuse reports (double free, wrong pool, size mismatch, not a live block) include the
+  allocated/freed stacks after the first line; the first lines are exactly the spec formats.
+* `Field.Threads` runs in every preset where field mode is on (not only tsan): it is cheap.
+* Tests run with `TSAN_OPTIONS=handle_segv=0`: under TSan, TSan claims every SIGSEGV and exits
+  with status 66, so `Field.OtherSegvStillCrashes` could never see SIGSEGV. The variable is
+  ignored outside TSan.
+* `field_demo` is built with `-fno-optimize-sibling-calls`: `cancel_order` ends with a tail call to
+  `deallocate`, which removes its frame from every backtrace in `-O3`. The README recommends the
+  same flag for field-mode builds (ASan's documentation gives the same advice).
