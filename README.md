@@ -54,3 +54,12 @@ poolguard: double free of 0x561d36982c90 (size 40) in pool 'orders'
 plus `pointer 0x… was not allocated by pool 'b'  it belongs to pool 'a'`,
 `size mismatch freeing 0x…: allocated 24 bytes, freed with 200`, and a leak list when a pool is
 destroyed with live blocks. Link with `-rdynamic` so stacks show function names.
+
+## Allocators
+
+* **Pool** — fixed-size slots; free slots live in an external stack (never inside freed memory).
+* **Arena** — bump allocation, everything freed by `reset()`; `deallocate` only poisons.
+* **Slab** — 12 Pools (16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024 bytes); larger or
+  over-aligned requests go to upstream.
+* Upstreams: `heap_upstream()` (aligned `operator new`), `BufferUpstream` (a fixed buffer),
+  `CountingUpstream` (test helper). All allocators are single-threaded; wrap in `Synchronized<>`.
