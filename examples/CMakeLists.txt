@@ -6,6 +6,9 @@ poolguard_exe_options(example_c)
 set_target_properties(example_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
                                            LINKER_LANGUAGE CXX)
 
+add_executable(hardened_demo hardened_demo.cpp)
+poolguard_exe_options(hardened_demo)
+
 add_executable(field_demo field_demo.cpp)
 poolguard_exe_options(field_demo)
 # Tail calls remove the caller's frame from every backtrace (cancel_order ends by calling
@@ -17,6 +20,18 @@ endif()
 if(POOLGUARD_BUILD_TESTS)
   add_test(NAME example.list COMMAND example_list)
   add_test(NAME example.c COMMAND example_c)
+  if(NOT _pg_checked)
+    # Release, hardening off: a double free hands the same block to two owners.
+    add_test(NAME hardened_demo.off COMMAND hardened_demo off)
+    set_tests_properties(hardened_demo.off PROPERTIES
+      PASS_REGULAR_EXPRESSION "the same block: one block, two owners")
+    # Hardening on: one line at the second free, then a trap (SIGILL on x86-64, SIGTRAP on ARM64).
+    add_test(NAME hardened_demo.on
+      COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:hardened_demo> -DPG_ARGS=on
+        "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
+        "-DPG_REGEX=freed a\n.*poolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
+  endif()
   if(_pg_field AND NOT _pg_asan)
     if(NOT _pg_checked)
       # Release, no sampling: the planted use-after-free silently corrupts the total.
