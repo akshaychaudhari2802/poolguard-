@@ -17,3 +17,26 @@ TEST(Heap, Aligned) {
     pg::heap_upstream().deallocate_chunk(p, 1000, align);
   }
 }
+
+TEST(Buffer, BumpAndAlign) {
+  alignas(64) static unsigned char buf[1024];
+  pg::BufferUpstream up(buf, sizeof buf);
+  EXPECT_EQ(up.capacity(), 1024U);
+  void* a = up.allocate_chunk(100, 64);
+  ASSERT_NE(a, nullptr);
+  EXPECT_EQ(addr(a) % 64, 0U);
+  const std::size_t used = up.used();
+  EXPECT_GE(used, 100U);
+  void* b = up.allocate_chunk(100, 64);
+  ASSERT_NE(b, nullptr);
+  EXPECT_GT(addr(b), addr(a));
+  EXPECT_GT(up.used(), used);
+  up.deallocate_chunk(a, 100, 64);  // no-op
+}
+
+TEST(Buffer, FullReturnsNull) {
+  alignas(64) static unsigned char buf[256];
+  pg::BufferUpstream up(buf, sizeof buf);
+  EXPECT_EQ(up.allocate_chunk(300, 16), nullptr);
+  EXPECT_EQ(up.used(), 0U);
+}
