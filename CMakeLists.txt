@@ -76,7 +76,7 @@ endif()
 find_package(Threads REQUIRED)
 
 add_library(poolguard
-  src/status.cpp
+  src/status.cpp src/upstream.cpp
   src/guard/mode_check.cpp)
 add_library(poolguard::poolguard ALIAS poolguard)
 target_compile_features(poolguard PUBLIC cxx_std_17)
