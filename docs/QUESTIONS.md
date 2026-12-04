@@ -55,3 +55,11 @@ toothless: injecting real heap use into `deallocate` (`free_.shrink_to_fit()`) m
 * `field_demo` is built with `-fno-optimize-sibling-calls`: `cancel_order` ends with a tail call to
   `deallocate`, which removes its frame from every backtrace in `-O3`. The README recommends the
   same flag for field-mode builds (ASan's documentation gives the same advice).
+
+## 8. Valgrind
+* memcheck reports the planted use-after-free as `Invalid write` (the acceptance check), but
+  describes the address as inside the enclosing *chunk* (a heap block), not the 48-byte pooled
+  block. `VALGRIND_CREATE_MEMPOOL_EXT(..., VALGRIND_MEMPOOL_METAPOOL)` was tried and changed
+  nothing, so the prescribed `VALGRIND_CREATE_MEMPOOL` stays.
+* The valgrind CTest runs skip `Sync.ManyThreads`, `Field.Threads` and `Field.RateIsRoughlyRight`
+  (memcheck serialises threads; minutes each). TSan and the normal runs cover them.
