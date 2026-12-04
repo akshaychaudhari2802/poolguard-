@@ -78,7 +78,7 @@ find_package(Threads REQUIRED)
 add_library(poolguard
   src/status.cpp src/upstream.cpp
   src/field.cpp src/guard/stack.cpp src/guard/registry.cpp
-  src/guard/report.cpp src/guard/mode_check.cpp)
+  src/guard/report.cpp src/guard/asan_hook.cpp src/guard/mode_check.cpp)
 add_library(poolguard::poolguard ALIAS poolguard)
 target_compile_features(poolguard PUBLIC cxx_std_17)
 set_target_properties(poolguard PROPERTIES CXX_EXTENSIONS OFF)
