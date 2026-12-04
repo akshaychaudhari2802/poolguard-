@@ -123,6 +123,28 @@ TEST(Pool, LifoReuse) {
   pool.deallocate(q, 64);
 }
 
+TEST(Pool, QuarantineDelays) {
+  PG_ONLY_CHECKED();
+  pg::PoolOptions o = opts64();
+  o.quarantine_bytes = std::size_t{4} * 64;
+  pg::Pool pool(o);
+  void* p = pool.allocate(64);
+  pool.deallocate(p, 64);
+  void* q = pool.allocate(64);
+  EXPECT_NE(q, p);
+  void* a = pool.allocate(64);
+  void* b = pool.allocate(64);
+  void* c = pool.allocate(64);
+  void* d = pool.allocate(64);
+  for (void* x : {a, b, c, d}) {
+    pool.deallocate(x, 64);
+  }
+  void* next = pool.allocate(64);
+  EXPECT_EQ(next, p);
+  pool.deallocate(next, 64);
+  pool.deallocate(q, 64);
+}
+
 TEST(Pool, MaxChunks) {
   pg::PoolOptions o = opts64();
   o.max_chunks = 1;
@@ -136,6 +158,25 @@ TEST(Pool, MaxChunks) {
   EXPECT_EQ(pool.try_allocate(64), nullptr);
   EXPECT_THROW((void)pool.allocate(64), std::bad_alloc);
   EXPECT_EQ(pool.capacity_blocks(), 4U);
+  for (void* p : ps) {
+    pool.deallocate(p, 64);
+  }
+}
+
+TEST(Pool, FullReusesQuarantine) {
+  PG_ONLY_CHECKED();
+  pg::PoolOptions o = opts64();
+  o.max_chunks = 1;
+  o.blocks_per_chunk = 4;
+  pg::Pool pool(o);
+  std::vector<void*> ps;
+  for (int i = 0; i < 4; ++i) {
+    ps.push_back(pool.allocate(64));
+  }
+  pool.deallocate(ps[1], 64);
+  void* again = pool.try_allocate(64);
+  EXPECT_EQ(again, ps[1]);
+  ps[1] = again;
   for (void* p : ps) {
     pool.deallocate(p, 64);
   }
