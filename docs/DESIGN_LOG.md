@@ -55,3 +55,9 @@ Bump allocation with a redzone after every block; `deallocate` only poisons (mem
 `reset()`). `reset()` keeps the first chunk (or all, when preallocated), marks every record freed
 with the reset call site as the "freed at" stack, and re-poisons. No leak report: not freeing
 arena blocks one by one is normal.
+
+## M5 — Slab
+Twelve size-class Pools (16 … 1024), names `slab/<size>`; bigger or over-aligned requests go
+straight to upstream with a left pad and a redzone in checked mode. `Registry::check_size` runs
+before routing, so a wrong size is reported as a size mismatch rather than as "not allocated by
+pool 'slab/256'".
