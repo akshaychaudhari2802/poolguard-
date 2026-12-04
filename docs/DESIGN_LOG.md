@@ -79,3 +79,27 @@ Opaque `pg_pool` / `pg_arena` wrapping the C++ classes; every body that can thro
 exception crosses into C; `pg_pool_free` checks `owns()` first, so a foreign pointer is
 `PG_NOT_OWNED` in every build mode. The header compiles as C11 with `-Wall -Wextra -Wpedantic
 -Werror` (gcc and clang) and `nm` shows the `pg_*` symbols unmangled.
+
+## M9 — Field mode
+One `mmap` of `(2 * slots + 1)` pages, guard pages between data pages; about 1 in N allocations
+takes a slot, freeing makes its page `PROT_NONE`. The fast path costs a countdown per allocation
+and two relaxed loads per free. The SIGSEGV handler only uses `write`, `backtrace_symbols_fd` and
+fixed buffers, never takes the region lock, and resets to `SIG_DFL` so the process dies exactly as
+it would have (core dump kept); faults outside the region go to the previous handler.
+Release build, `field_demo 0` then `field_demo 1`:
+
+```
+open notional = 119800 cents (expected 169300) -- WRONG: silent corruption      (exit 0)
+
+poolguard field: use-after-free at 0x7fc2dc982008 (8 bytes into a 24-byte block from pool 'orders')
+  allocated at:
+    #0 ./build/release/examples/field_demo(_Z10make_orderRN9poolguard4PoolElll+0x29)[0x559ebfdf01f9]
+    #1 ./build/release/examples/field_demo(main+0xf8)[0x559ebfdefe98]
+  freed at:
+    #0 ./build/release/examples/field_demo(_Z12cancel_orderRN9poolguard4PoolEP5Order+0x17)[0x559ebfdf0227]
+    #1 ./build/release/examples/field_demo(main+0x106)[0x559ebfdefea6]
+poolguard field: the process will now crash with SIGSEGV as usual
+Segmentation fault (exit 139)
+```
+Found while verifying: `-O3` turned `cancel_order`'s final call into a tail call and its frame
+vanished; the demo is built with `-fno-optimize-sibling-calls` (QUESTIONS #7).
