@@ -110,3 +110,23 @@ executables run clean under `valgrind --error-exitcode=99 --leak-check=full`, an
 `zoo_valgrind_uaf` reports `Invalid write of size 1`. Found while verifying: the field-mode
 alternate signal stack was "definitely lost" (its only reference was in the kernel); it is now
 kept in a global.
+
+## M11 — Benchmarks and release
+Benchmarks, install rules + `find_package(poolguard)` consumer test, README, CI; full matrix in the
+README. Found while verifying:
+* Clang 18 rejected the sized aligned `operator delete` (no sized deallocation before Clang 19) in
+  `HeapUpstream`, `NaivePool` and the bench; all use the unsized form now.
+* Clang's UBSan (`-fsanitize=enum`) flagged `test_c_api.c` passing `(pg_status)42`: outside the
+  enum's value range in C++, so undefined. The test uses 7 now.
+* ARM64 under qemu-user: death tests could not re-exec the binary (`Exec format error`, no
+  binfmt_misc). Cross builds pass `--gtest_death_test_style=fast`; the mains set `threadsafe`
+  before `InitGoogleTest` so the flag can override it.
+* The 5% target is **not** met: `BM_Pool` is 1.9–2.6× `BM_NaivePool` (~1 ns/op more). Controlled
+  experiments in one process: the naive pool behind a `noinline` call costs +40–100%; poolguard
+  with LTO lands in the same range as that out-of-line naive pool. So most of the gap is the
+  library call boundary required by "allocator bodies stay out of headers"; the rest is argument
+  validation, field hooks and a stack-protector canary in `deallocate`. VM noise for identical
+  code reached 2×, so 5% cannot be validated here; re-measure on bare metal before claiming it.
+* Field-mode cost model: one sampled allocate+free ≈ 3.2 µs (2× `mprotect` ≈ 1.0 µs, 2×
+  `backtrace` ≈ 1.3 µs) → +0.65 ns/allocation at 1 in 5,000, so the 10% rule needs ~1 in 10,000
+  on this machine. Stretch idea if it matters: capture the free stack lazily or cheaper unwinding.
