@@ -51,3 +51,21 @@ TEST(Math, AlignUpOverflow) {
   ASSERT_TRUE(pd::align_up(kMax - 15, 16, &out));
   EXPECT_EQ(out % 16, 0U);
 }
+
+TEST(Math, AddOverflows) {
+  constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
+  EXPECT_FALSE(pd::add_overflows(1, 2));
+  EXPECT_FALSE(pd::add_overflows(kMax, 0));
+  EXPECT_TRUE(pd::add_overflows(kMax, 1));
+  EXPECT_TRUE(pd::add_overflows(kMax / 2 + 1, kMax / 2 + 1));
+}
+
+TEST(Math, MulOverflows) {
+  constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
+  EXPECT_FALSE(pd::mul_overflows(kMax, 0));
+  EXPECT_FALSE(pd::mul_overflows(0, kMax));
+  EXPECT_FALSE(pd::mul_overflows(kMax, 1));
+  EXPECT_TRUE(pd::mul_overflows(kMax, 2));
+  EXPECT_TRUE(pd::mul_overflows(kMax / 2 + 1, 2));
+  EXPECT_FALSE(pd::mul_overflows(kMax / 2, 2));
+}
