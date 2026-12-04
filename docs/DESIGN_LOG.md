@@ -49,3 +49,9 @@ poolguard: address 0x52b000000220 is inside block [0x52b000000210, +48) of pool 
 ASan's own "allocated by" stack points at `Pool::add_chunk`: ASan only knows the chunk. The
 poolguard lines are the part ASan cannot give.
 Decision: stacks start exactly at the caller of allocate/deallocate (QUESTIONS #3).
+
+## M4 — Arena
+Bump allocation with a redzone after every block; `deallocate` only poisons (memory comes back at
+`reset()`). `reset()` keeps the first chunk (or all, when preallocated), marks every record freed
+with the reset call site as the "freed at" stack, and re-poisons. No leak report: not freeing
+arena blocks one by one is normal.
