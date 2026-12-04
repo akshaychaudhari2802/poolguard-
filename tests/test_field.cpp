@@ -213,6 +213,58 @@ TEST(Field, OwnsGuarded) {
   pool.deallocate(g, 48);
 }
 
+TEST(Field, SlabPassesRate) {
+  FIELD_ONLY();
+  pg::SlabOptions o;
+  o.sample_every = 1;
+  pg::Slab slab(o);
+  void* small = slab.allocate(100);
+  void* large = slab.allocate(5000);
+  EXPECT_TRUE(pg::detail::field_owns(small));
+  EXPECT_FALSE(pg::detail::field_owns(large));
+  slab.deallocate(small, 100);
+  slab.deallocate(large, 5000);
+}
+
+TEST(Field, OtherSegvStillCrashes) {
+  FIELD_ONLY();
+  EXPECT_EXIT(
+      {
+        const long page = sysconf(_SC_PAGESIZE);
+        void* m = mmap(nullptr, static_cast<std::size_t>(page), PROT_NONE,
+                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        volatile char* v = static_cast<char*>(m);
+        v[0] = 1;
+      },
+      ::testing::KilledBySignal(SIGSEGV), "");
+}
+
+TEST(Field, DescribeOutsideRegionIsFalse) {
+  FIELD_ONLY();
+  int local = 0;
+  EXPECT_FALSE(pg::field_describe_fault(&local, 2));
+}
+
+// The spec lists this for the tsan preset; it is cheap enough to run everywhere field mode is on.
+TEST(Field, Threads) {
+  FIELD_ONLY();
+  pg::Synchronized<pg::Pool> pool(orders(50));
+  std::vector<std::thread> threads;
+  for (int t = 0; t < 8; ++t) {
+    threads.emplace_back([&pool] {
+      for (int i = 0; i < 100000; ++i) {
+        void* p = pool.allocate(48);
+        static_cast<volatile char*>(p)[47] = 1;
+        pool.deallocate(p, 48);
+      }
+    });
+  }
+  for (std::thread& th : threads) {
+    th.join();
+  }
+  EXPECT_EQ(pool.unsafe_inner().live_blocks(), 0U);
+}
+
 int main(int argc, char** argv) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");  // before Init: the command line may override it
   ::testing::InitGoogleTest(&argc, argv);
