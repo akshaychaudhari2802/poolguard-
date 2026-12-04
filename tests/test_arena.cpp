@@ -41,3 +41,36 @@ TEST(Arena, BadAlign) {
   EXPECT_EQ(arena.try_allocate(8, 8192), nullptr);
   EXPECT_EQ(arena.try_allocate(8, 0), nullptr);
 }
+
+TEST(Arena, Grows) {
+  pg::CountingUpstream up(pg::heap_upstream());
+  pg::ArenaOptions o;
+  o.initial_chunk = 1024;
+  o.upstream = &up;
+  pg::Arena arena(o);
+  for (int i = 0; i < 30; ++i) {
+    std::memset(arena.allocate(100), 1, 100);
+  }
+  EXPECT_GE(up.allocations(), 2U);
+}
+
+TEST(Arena, BigRequest) {
+  pg::ArenaOptions o;
+  o.initial_chunk = 1024;
+  pg::Arena arena(o);
+  void* p = arena.allocate(10000);
+  ASSERT_NE(p, nullptr);
+  std::memset(p, 0, 10000);
+}
+
+TEST(Arena, MaxTotal) {
+  pg::ArenaOptions o;
+  o.max_total = 4096;
+  pg::Arena arena(o);
+  void* last = &arena;
+  for (int i = 0; i < 5 && last != nullptr; ++i) {
+    last = arena.try_allocate(1000);
+  }
+  EXPECT_EQ(last, nullptr);
+  EXPECT_LE(arena.bytes_reserved(), 4096U);
+}
