@@ -47,3 +47,13 @@ pg_test(test_pool test_pool.cpp test_main.cpp)
 # Release only: replaces global operator new for the whole executable.
 if(NOT _pg_checked AND CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
+
+# The bug zoo: planted bugs that ASan + poolguard must catch (asan preset only).
+if(_pg_asan)
+  add_executable(zoo_tests zoo/zoo_main.cpp zoo/zoo_pool.cpp)
+  poolguard_exe_options(zoo_tests)
+  target_include_directories(zoo_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(zoo_tests PRIVATE GTest::gtest)
+  gtest_discover_tests(zoo_tests DISCOVERY_TIMEOUT 120 ${_pg_gtest_args}
+    PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:halt_on_error=1")
+endif()
