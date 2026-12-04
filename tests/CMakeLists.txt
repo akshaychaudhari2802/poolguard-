@@ -48,6 +48,7 @@ pg_test(test_slab test_slab.cpp test_main.cpp)
 pg_test(test_adapters test_adapters.cpp test_main.cpp)
 pg_test(test_synchronized test_synchronized.cpp test_main.cpp)
 pg_test(test_realtime test_realtime.cpp test_main.cpp)
+pg_test(test_c_api_misuse test_c_api_misuse.cpp test_main.cpp)
 
 # Release only: replaces global operator new for the whole executable.
 if(NOT _pg_checked AND CMAKE_BUILD_TYPE STREQUAL "Release")
