@@ -38,3 +38,24 @@ TEST(Zoo, PoolOverflow) {
       },
       "use-after-poison.*is 0 bytes after block");
 }
+
+TEST(Zoo, PoolIntoRedzone) {
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(zoo_opts());
+        volatile char* v = static_cast<char*>(pool.allocate(64));
+        v[64] = 1;
+      },
+      "use-after-poison.*poolguard: address");
+}
+
+TEST(Zoo, PoolDoubleFree) {
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(zoo_opts());
+        void* p = pool.allocate(48);
+        pool.deallocate(p, 48);
+        pool.deallocate(p, 48);
+      },
+      "poolguard: double free");
+}
