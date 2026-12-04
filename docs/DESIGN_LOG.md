@@ -19,3 +19,9 @@ allocates (ASan hook, signal handler). The registry is a mutex-protected `std::m
 pointer, created with `new` and never deleted so allocators destroyed at exit still find it.
 Locked methods never call each other; `describe_address` uses `try_lock` because it runs while the
 process is dying.
+
+## M2 — Pool, fast path
+Free slots live in an external `std::vector<void*>` stack, never inside the slot: a link stored in
+freed memory would be "use after poison" by the allocator itself, and an external stack keeps
+`deallocate` noexcept (capacity is reserved in `add_chunk`). Slots are pushed in reverse so first
+allocations ascend, which makes tests predictable.
