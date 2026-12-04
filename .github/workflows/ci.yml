@@ -19,6 +19,8 @@ jobs:
       - run: cmake --preset ${{ matrix.preset }}
       - run: cmake --build --preset ${{ matrix.preset }}
       - run: ctest --preset ${{ matrix.preset }}
+      - if: matrix.preset == 'release'
+        run: ./build/release/bench/bench_alloc --benchmark_min_time=0.01s   # smoke run only
 
   oldest-compilers:        # proves C++17 works on older toolchains
     runs-on: ubuntu-24.04
