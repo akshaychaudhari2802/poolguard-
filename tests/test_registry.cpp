@@ -52,6 +52,20 @@ TEST(Registry, Verdicts) {
 #endif
 }
 
+TEST(Registry, ForgetRange) {
+  PG_ONLY_CHECKED();
+#if POOLGUARD_CHECKED
+  pd::Registry& reg = pd::Registry::instance();
+  const std::uint32_t a = reg.register_owner("arena", "reg-forget");
+  reg.on_alloc(a, at(128), 16, 16);
+  reg.on_alloc(a, at(128 + 64), 16, 16);
+  reg.forget_range(at(128), 64);
+  EXPECT_EQ(reg.check_free(a, at(128), 16), pd::FreeVerdict::kUnknown);
+  EXPECT_EQ(reg.check_free(a, at(128 + 64), 16), pd::FreeVerdict::kOk);
+  reg.unregister_owner(a);
+#endif
+}
+
 TEST(Registry, Describe) {
   PG_ONLY_CHECKED();
 #if POOLGUARD_CHECKED
