@@ -122,3 +122,63 @@ TEST(Pool, LifoReuse) {
   EXPECT_EQ(q, p);
   pool.deallocate(q, 64);
 }
+
+TEST(Pool, MaxChunks) {
+  pg::PoolOptions o = opts64();
+  o.max_chunks = 1;
+  o.blocks_per_chunk = 4;
+  pg::Pool pool(o);
+  std::vector<void*> ps;
+  for (int i = 0; i < 4; ++i) {
+    ps.push_back(pool.try_allocate(64));
+    ASSERT_NE(ps.back(), nullptr);
+  }
+  EXPECT_EQ(pool.try_allocate(64), nullptr);
+  EXPECT_THROW((void)pool.allocate(64), std::bad_alloc);
+  EXPECT_EQ(pool.capacity_blocks(), 4U);
+  for (void* p : ps) {
+    pool.deallocate(p, 64);
+  }
+}
+
+TEST(Pool, Owns) {
+  pg::Pool pool(opts64());
+  int local = 0;
+  void* p = pool.allocate(64);
+  EXPECT_TRUE(pool.owns(p));
+  EXPECT_FALSE(pool.owns(static_cast<char*>(p) + 1));
+  EXPECT_FALSE(pool.owns(&local));
+  pool.deallocate(p, 64);
+}
+
+TEST(Pool, ReturnsChunks) {
+  pg::CountingUpstream up(pg::heap_upstream());
+  {
+    pg::PoolOptions o = opts64();
+    o.upstream = &up;
+    o.blocks_per_chunk = 8;
+    pg::Pool pool(o);
+    std::vector<void*> ps;
+    for (int i = 0; i < 20; ++i) {
+      ps.push_back(pool.allocate(64));  // 3 chunks
+    }
+    for (void* p : ps) {
+      pool.deallocate(p, 64);
+    }
+    EXPECT_GE(up.allocations(), 3U);
+  }
+  EXPECT_EQ(up.deallocations(), up.allocations());
+  EXPECT_EQ(up.live_bytes(), 0U);
+}
+
+TEST(Pool, Preallocate) {
+  pg::CountingUpstream up(pg::heap_upstream());
+  pg::PoolOptions o = opts64();
+  o.upstream = &up;
+  o.max_chunks = 2;
+  o.blocks_per_chunk = 4;
+  o.preallocate = true;
+  pg::Pool const pool(o);
+  EXPECT_EQ(up.allocations(), 2U);
+  EXPECT_EQ(pool.capacity_blocks(), 8U);
+}
