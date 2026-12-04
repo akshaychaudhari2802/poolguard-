@@ -78,3 +78,19 @@ TEST(RealtimeNoHeap, Loop) {
   }
   EXPECT_EQ(g_news.load(), after_construction);
 }
+
+// Hardened mode keeps the guarantee: the bitmap and chunk index are sized in the constructor.
+TEST(RealtimeNoHeap, LoopHardened) {
+  alignas(64) static unsigned char buffer[1 << 20];
+  pg::BufferUpstream up(buffer, sizeof buffer);
+  pg::PoolOptions o = pg::realtime_pool_options(64, 4096, up);
+  o.hardened = true;
+  pg::Pool pool(o);
+  const std::size_t after_construction = g_news.load();
+  for (int i = 0; i < 100000; ++i) {
+    void* p = pool.allocate(64);
+    static_cast<volatile unsigned char*>(p)[0] = 1;
+    pool.deallocate(p, 64);
+  }
+  EXPECT_EQ(g_news.load(), after_construction);
+}
