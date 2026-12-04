@@ -42,3 +42,27 @@ TEST(Slab, LargeAligned) {
   slab.deallocate(p, 5000, 256);
   EXPECT_EQ(slab.live_large(), 0U);
 }
+
+TEST(Slab, NamesItsPools) {
+  PG_ONLY_CHECKED();
+  const pgtest::CaptureReports cap;
+  {
+    pg::SlabOptions o;
+    o.name = "objs";
+    pg::Slab slab(o);
+    (void)slab.allocate(50);
+  }
+  EXPECT_NE(cap.text().find("pool 'objs/64' destroyed with 1 live block(s)"), std::string::npos)
+      << cap.text();
+}
+
+TEST(Slab, SizeMismatchDies) {
+  PG_ONLY_CHECKED();
+  EXPECT_DEATH(
+      {
+        pg::Slab slab;
+        void* p = slab.allocate(24);
+        slab.deallocate(p, 200);
+      },
+      "size mismatch.*allocated 24 bytes, freed with 200");
+}
