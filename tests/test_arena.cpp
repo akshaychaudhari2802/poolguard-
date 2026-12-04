@@ -110,3 +110,31 @@ TEST(Arena, PreallocateNoGrowth) {
   EXPECT_EQ(arena.try_allocate(100), nullptr);
   EXPECT_EQ(up.allocations(), 1U);
 }
+
+TEST(Arena, UsedCountsPaddingAndRedzones) {
+  pg::Arena arena;
+  (void)arena.allocate(10);
+  EXPECT_GE(arena.bytes_used(), POOLGUARD_CHECKED ? 26U : 10U);
+}
+
+TEST(Arena, DeallocateThenResetIsFine) {
+  pg::Arena arena;
+  void* p = arena.allocate(32);
+  arena.deallocate(p, 32);
+  arena.reset();
+  void* q = arena.allocate(32);
+  std::memset(q, 0, 32);
+  arena.deallocate(q, 32);
+}
+
+TEST(Arena, DoubleDeallocateDies) {
+  PG_ONLY_CHECKED();
+  EXPECT_DEATH(
+      {
+        pg::Arena arena;
+        void* p = arena.allocate(32);
+        arena.deallocate(p, 32);
+        arena.deallocate(p, 32);
+      },
+      "double free");
+}
