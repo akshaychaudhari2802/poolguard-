@@ -245,3 +245,32 @@ guarantee is for fast builds. `realtime_pool_bytes(block, count)` says how big t
 * ASan and Valgrind cannot be used together. Under Valgrind, memcheck reports pool use-after-free
   as `Invalid read/write` but describes the address as inside the enclosing chunk.
 * Call stacks use glibc `backtrace()`; elsewhere reports print `(no stack available)`.
+
+## Verification
+
+Everything below was run for v0.1 in the development container (x86-64, Ubuntu 24.04). The
+GitHub Actions workflow (`.github/workflows/poolguard-ci.yml` at the repository root) runs the same
+jobs; its results could not be read from the development environment.
+
+| Configuration | Result |
+|---|---|
+| GCC 13 `debug` | 97/97 passed (2 preset-specific skips) |
+| GCC 13 `asan` (ASan + UBSan), incl. 10 bug-zoo tests | 106/106 passed |
+| GCC 13 `release`, incl. `RealtimeNoHeap.Loop` and the field demo | 99/99 passed |
+| GCC 13 `tsan` | 97/97 passed, no reports |
+| GCC 13 `valgrind` (every test binary under memcheck + `zoo_valgrind_uaf`) | 111/111 passed |
+| Clang 18 `debug` / `asan` / `release` / `tsan` | 97 / 106 / 99 / 97 passed |
+| `tidy` preset (clang-tidy 18, warnings as errors) | clean |
+| Oldest compilers: GCC 11 / Clang 14 `debug` | 97/97 passed each |
+| ARM64 (cross GCC 13 + qemu-user) `debug` / `release` | 96/96, 98/98 passed |
+| `find_package(poolguard)` from the install tree | passed (CTest `consumer.find_package`) |
+| C API header as C11 `-Wall -Wextra -Wpedantic -Werror`; `nm` shows `pg_*` unmangled | yes |
+| Mode mismatch: ASan `config.hpp` without `-fsanitize=address` / wrong library mode | `#error` / link error, as designed |
+
+Skips are the spec's preset-specific tests: checked-only tests in `release`, field-mode tests under
+ASan (ASan owns SIGSEGV), `Pool.LifoReuse` (fast only), `Pool.PoisonState` (ASan only).
+Mutation checks: the stack-trimming tests fail when trimming is disabled; `RealtimeNoHeap.Loop`
+fails when `deallocate` is made to touch the heap.
+
+Design notes: [`docs/DESIGN_LOG.md`](docs/DESIGN_LOG.md). Decisions the spec left open:
+[`docs/QUESTIONS.md`](docs/QUESTIONS.md). Licence: MIT.
