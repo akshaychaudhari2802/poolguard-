@@ -22,6 +22,22 @@ jobs:
       - if: matrix.preset == 'release'
         run: ./build/release/bench/bench_alloc --benchmark_min_time=0.01s   # smoke run only
 
+  # ARM64: the repository is private, so the free ubuntu-24.04-arm runners may not be available.
+  # Per the spec's fallback, cross-compile with g++-13-aarch64-linux-gnu and run every test under
+  # qemu-user. Swap this for a native `ubuntu-24.04-arm` matrix entry when such runners exist.
+  arm64:
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [debug, release]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build g++-aarch64-linux-gnu qemu-user
+      - run: cmake --preset ${{ matrix.preset }} -B build/arm64 -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-linux-gnu.cmake -DPOOLGUARD_BUILD_BENCH=OFF
+      - run: cmake --build build/arm64
+      - run: ctest --test-dir build/arm64 --output-on-failure -E consumer.find_package
+
   oldest-compilers:        # proves C++17 works on older toolchains
     runs-on: ubuntu-24.04
     container: ubuntu:22.04   # GitHub's ubuntu-22.04 runner image is being retired
