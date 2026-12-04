@@ -53,3 +53,35 @@ TEST(Adapters, RebindEqual) {
   using Rebound = std::allocator_traits<pg::StdAllocator<int, pg::Slab>>::rebind_alloc<double>;
   static_assert(std::is_same_v<Rebound, pg::StdAllocator<double, pg::Slab>>, "rebind");
 }
+
+TEST(Adapters, PmrVector) {
+  pg::Slab slab;
+  pg::PmrResource<pg::Slab> resource(slab);
+  std::pmr::vector<int> v(&resource);
+  for (int i = 0; i < 10000; ++i) {
+    v.push_back(i);
+  }
+  for (int i = 0; i < 10000; ++i) {
+    ASSERT_EQ(v[static_cast<std::size_t>(i)], i);
+  }
+  EXPECT_EQ(&resource.allocator(), &slab);
+}
+
+TEST(Adapters, PmrIsEqual) {
+  pg::Slab slab;
+  pg::PmrResource<pg::Slab> const r1(slab);
+  pg::PmrResource<pg::Slab> const r2(slab);
+  EXPECT_TRUE(r1.is_equal(r1));
+  EXPECT_FALSE(r1.is_equal(r2));
+}
+
+TEST(Adapters, PmrArena) {
+  pg::Arena arena;
+  pg::PmrResource<pg::Arena> resource(arena);
+  std::pmr::vector<int> v(&resource);
+  for (int i = 0; i < 10000; ++i) {
+    v.push_back(i);
+  }
+  EXPECT_EQ(v.size(), 10000U);
+  EXPECT_EQ(v.back(), 9999);
+}
