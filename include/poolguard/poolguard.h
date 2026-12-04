@@ -2,8 +2,10 @@
  *
  * Errors come back as pg_status codes; no C++ exception ever crosses into C.
  * Misuse: pg_pool_free() returns PG_NOT_OWNED for a pointer that is not inside the pool (in
- * every build mode). A double free of a pool block aborts with a report in checked builds and is
- * undefined behaviour in fast (release) builds. */
+ * every build mode). A double free of a pool block aborts with a report in checked builds; in
+ * hardened builds (CMake -DPOOLGUARD_HARDENED=ON, picked up by pg_pool_create automatically) it
+ * prints one line and traps, or is reported and dropped in observe mode; in plain fast (release)
+ * builds it is undefined behaviour. */
 #ifndef POOLGUARD_H
 #define POOLGUARD_H
 #include <stddef.h>
