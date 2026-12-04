@@ -147,6 +147,51 @@ Pools and Slab size classes only (not Arena, not Slab large blocks). Never in re
 Build with `-fno-optimize-sibling-calls -fno-omit-frame-pointer` for complete stacks: tail calls
 remove the caller's frame from a backtrace.
 
+## Benchmarks
+
+Nanoseconds per operation (median CPU time of 5 repetitions ÷ 2000: each iteration allocates
+1000 blocks, then frees them in a fixed shuffled order). Release preset, GCC 13.3 `-O3`, field
+mode enabled for the whole run. Intel Xeon @ 2.30 GHz, 4 vCPUs (a Firecracker cloud VM),
+Ubuntu 24.04, 2026-12-02. Raw data: `build/release/bench/bench.json` from
+`./bench_alloc --benchmark_repetitions=5 --benchmark_report_aggregates_only=true`.
+
+| Benchmark | 32 B | 64 B | 256 B |
+|---|---:|---:|---:|
+| `BM_Malloc` (`std::malloc`/`free`) | 4.63 | 5.05 | 13.23 |
+| `BM_NewDelete` | 6.33 | 6.42 | 12.34 |
+| `BM_NaivePool` (30-line header-only pool, fully inlined) | 0.70 | 0.82 | 0.82 |
+| **`BM_Pool`** (poolguard, release) | **1.76** | **1.53** | **2.14** |
+| `BM_PoolSampled` (field mode, 1 in 5,000) | 2.45 | 3.01 | 2.40 |
+| `BM_PoolViaPmr` (one virtual call more) | 1.95 | 1.85 | 2.20 |
+| `BM_PmrUnsyncPool` (`std::pmr::unsynchronized_pool_resource`) | 8.39 | 7.43 | 9.43 |
+| `BM_Arena` (1000 allocations, then `reset()`) | 1.39 | 1.19 | 1.22 |
+| `BM_PmrMonotonic` (`monotonic_buffer_resource`, then `release()`) | 0.70 | 0.75 | 1.06 |
+
+| Mixed sizes 16–512 B / lists | ns/op |
+|---|---:|
+| `BM_Slab` | 4.51 |
+| `BM_PmrUnsyncPoolMixed` | 13.95 |
+| `BM_ListStd` (`std::list<int>`, push_back + pop_front) | 8.23 |
+| `BM_ListPool` (same list on a `Pool`) | 2.80 |
+
+**What this shows, said plainly:**
+
+* poolguard's release `Pool` is 3–6× faster than `malloc` and 4–5× faster than
+  `std::pmr::unsynchronized_pool_resource`; `Slab` is 3× faster than the standard pool resource on
+  mixed sizes; a `std::list` on a `Pool` is 3× faster than on the heap.
+* **The spec's "within 5% of a minimal hand-written pool" target is not met:** `BM_Pool` is
+  1.9–2.6× `BM_NaivePool`, about 1 ns more per operation. Investigation (`docs/DESIGN_LOG.md`, M11):
+  the baseline is header-only and fully inlined into the loop, while poolguard's allocator bodies
+  live in the library (a fixed design decision). The same naive pool behind a non-inlined call, or
+  poolguard built with LTO, lands in the same range. The rest is argument validation, the field-mode
+  hooks and a stack-protector canary. On this VM, run-to-run noise for identical code reached 2×,
+  so a 5% comparison cannot be validated here either way; it needs a quiet bare-metal machine.
+* **The "field mode within 10%" target is not met at 1 in 5,000 on this machine:** one sampled
+  allocate+free costs about 3.2 µs (two `mprotect` calls ≈ 1.0 µs, two `backtrace()` calls ≈ 1.3 µs),
+  which is +0.65 ns per allocation at 1 in 5,000 — large next to a ~1.7 ns pool operation. About
+  1 in 10,000 or rarer keeps it under 10% here. (GWP-ASan samples `malloc`, which costs 5–13 ns, so
+  the same sampling cost is relatively smaller there.)
+
 ## Real-time mode
 
 For teams that may not touch the heap after start-up (automotive, industrial, medical):
