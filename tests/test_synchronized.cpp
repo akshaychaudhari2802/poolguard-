@@ -32,3 +32,15 @@ TEST(Sync, ManyThreads) {
   }
   EXPECT_EQ(pool.unsafe_inner().live_blocks(), 0U);
 }
+
+TEST(Sync, TryAllocate) {
+  pg::PoolOptions o;
+  o.block_size = 32;
+  o.max_chunks = 1;
+  o.blocks_per_chunk = 1;
+  pg::Synchronized<pg::Pool> pool(o);
+  void* p = pool.try_allocate(32);
+  ASSERT_NE(p, nullptr);
+  EXPECT_EQ(pool.try_allocate(32), nullptr);
+  pool.deallocate(p, 32);
+}
