@@ -25,3 +25,27 @@ Free slots live in an external `std::vector<void*>` stack, never inside the slot
 freed memory would be "use after poison" by the allocator itself, and an external stack keeps
 `deallocate` noexcept (capacity is reserved in `add_chunk`). Slots are pushed in reverse so first
 allocations ascend, which makes tests predictable.
+
+## M3 — Pool guard features and the zoo
+Redzones are rounded to 16 and chunks are 64-aligned, so every user pointer and every poison call
+is on an ASan 8-byte granule boundary; only `[p, p + requested)` is unpoisoned, so even a 1-byte
+overflow inside the slot is caught. Quarantine (ring of freed slots) trades memory for detection:
+a stale pointer hits poisoned memory instead of the next owner's data. Manual zoo run (asan build,
+outside gtest):
+
+```
+==3895==ERROR: AddressSanitizer: use-after-poison on address 0x52b000000220 ...
+WRITE of size 1 at 0x52b000000220 thread T0
+    #0 0x558a780b25ea in main uaf.cpp:9
+...
+poolguard: address 0x52b000000220 is inside block [0x52b000000210, +48) of pool 'orders' (state: freed)
+  allocated at:
+    #0 ./uaf(_Z10make_orderRN9poolguard4PoolE+0x4e)[0x5644a571f2..]
+    #1 ./uaf(main+0x2d8)[0x5644a571f54a]
+  freed at:
+    #0 ./uaf(_Z12cancel_orderRN9poolguard4PoolEPc+0x56)[0x5644a5..]
+    #1 ./uaf(main+0x2f8)[0x5644a571f56a]
+```
+ASan's own "allocated by" stack points at `Pool::add_chunk`: ASan only knows the chunk. The
+poolguard lines are the part ASan cannot give.
+Decision: stacks start exactly at the caller of allocate/deallocate (QUESTIONS #3).
