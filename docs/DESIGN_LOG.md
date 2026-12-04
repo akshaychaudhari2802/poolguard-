@@ -11,3 +11,11 @@ Checked by hand: compiling a file without `-fsanitize=address` against the asan 
 `config.hpp` stops with `#error "poolguard: this file and the library disagree about
 -fsanitize=address"`; linking checked-mode headers against the release library fails with
 `undefined reference to poolguard_mode_checked1_asan0` (the link-time guard).
+
+## M1 — Guard basics
+Poison helpers compile to nothing unless ASan (or Valgrind) is on. Stacks use glibc `backtrace()`,
+at most 16 frames; `append_stack` demangles names for readable reports, `write_stack_fd` never
+allocates (ASan hook, signal handler). The registry is a mutex-protected `std::map` keyed by user
+pointer, created with `new` and never deleted so allocators destroyed at exit still find it.
+Locked methods never call each other; `describe_address` uses `try_lock` because it runs while the
+process is dying.
