@@ -17,3 +17,27 @@ TEST(Smoke, StatusStrings) {
   EXPECT_EQ(std::string(pg::to_string(pg::Status::kNotOwned)), "not owned");
   EXPECT_EQ(std::string(pg::to_string(pg::Status::kInternal)), "internal error");
 }
+
+TEST(Math, IsPow2) {
+  EXPECT_FALSE(pd::is_pow2(0));
+  EXPECT_TRUE(pd::is_pow2(1));
+  EXPECT_TRUE(pd::is_pow2(2));
+  EXPECT_FALSE(pd::is_pow2(3));
+  EXPECT_TRUE(pd::is_pow2(4096));
+  EXPECT_FALSE(pd::is_pow2(4097));
+  EXPECT_TRUE(pd::is_pow2(std::size_t{1} << (std::numeric_limits<std::size_t>::digits - 1)));
+}
+
+TEST(Math, AlignUp) {
+  std::size_t out = 123;
+  ASSERT_TRUE(pd::align_up(0, 16, &out));
+  EXPECT_EQ(out, 0U);
+  ASSERT_TRUE(pd::align_up(1, 16, &out));
+  EXPECT_EQ(out, 16U);
+  ASSERT_TRUE(pd::align_up(16, 16, &out));
+  EXPECT_EQ(out, 16U);
+  ASSERT_TRUE(pd::align_up(17, 64, &out));
+  EXPECT_EQ(out, 64U);
+  ASSERT_TRUE(pd::align_up(5, 1, &out));
+  EXPECT_EQ(out, 5U);
+}
