@@ -14,6 +14,13 @@ GitHub only runs workflows from the repository root, so CI is
 `poolguard/.github/workflows/ci.yml`. Moving poolguard to its own repo = move the folder, move the
 workflow into it, drop `working-directory` and the `paths:` filters.
 
+## 2. ARM64 CI uses the spec's fallback (cross-compile + qemu-user)
+The repository is private; GitHub's free `ubuntu-24.04-arm` runners are only guaranteed for public
+repos, and a job on an unavailable label queues forever. The `arm64` job cross-compiles with
+`g++-aarch64-linux-gnu` (`cmake/aarch64-linux-gnu.cmake`) and runs every test under qemu-user.
+Verified locally (see DESIGN_LOG M11). Switch to a native matrix entry if ARM runners are enabled.
+`consumer.find_package` is skipped there (it would re-configure without the toolchain file).
+
 ## 3. Stacks start at the user's call site (not a fixed `skip`)  — QUESTION(#3)
 With a fixed `skip`, reports showed `#0 Pool::try_allocate  #1 Pool::allocate  #2 make_order`, and
 in release builds inlining/tail calls changed the depth. Fix: each public entry point passes its own
