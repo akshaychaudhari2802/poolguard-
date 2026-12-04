@@ -1,0 +1,13 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+
+include("${CMAKE_CURRENT_LIST_DIR}/poolguardTargets.cmake")
+
+# The build modes this package was built with (also fixed in poolguard/config.hpp).
+set(poolguard_CHECKED @_pg_checked@)
+set(poolguard_ASAN @_pg_asan@)
+set(poolguard_FIELD @_pg_field@)
+
+check_required_components(poolguard)
