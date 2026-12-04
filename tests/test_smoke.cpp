@@ -41,3 +41,13 @@ TEST(Math, AlignUp) {
   ASSERT_TRUE(pd::align_up(5, 1, &out));
   EXPECT_EQ(out, 5U);
 }
+
+TEST(Math, AlignUpOverflow) {
+  constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
+  std::size_t out = 7;
+  EXPECT_FALSE(pd::align_up(kMax, 16, &out));
+  EXPECT_FALSE(pd::align_up(kMax - 14, 16, &out));
+  EXPECT_EQ(out, 7U);  // untouched on failure
+  ASSERT_TRUE(pd::align_up(kMax - 15, 16, &out));
+  EXPECT_EQ(out % 16, 0U);
+}
