@@ -223,3 +223,42 @@ TEST(Pool, Preallocate) {
   EXPECT_EQ(up.allocations(), 2U);
   EXPECT_EQ(pool.capacity_blocks(), 8U);
 }
+
+TEST(Pool, Invariants) {
+  pg::Pool pool(opts64());
+  std::vector<void*> ps;
+  for (int i = 0; i < 300; ++i) {
+    ps.push_back(pool.allocate(40));
+  }
+  for (std::size_t i = 0; i < ps.size(); i += 2) {
+    pool.deallocate(ps[i], 40);
+  }
+  EXPECT_EQ(pool.live_blocks(), 150U);
+  EXPECT_GE(pool.capacity_blocks(), 300U);
+  for (std::size_t i = 1; i < ps.size(); i += 2) {
+    EXPECT_FALSE(pg::detail::any_poisoned(ps[i], 40));  // live: exactly [p, p + 40) is usable
+    if (POOLGUARD_ASAN) {
+      EXPECT_TRUE(pg::detail::any_poisoned(static_cast<char*>(ps[i]) + 40, 1));
+    }
+  }
+  for (std::size_t i = 0; i < ps.size(); i += 2) {
+    if (POOLGUARD_ASAN) {
+      EXPECT_TRUE(pg::detail::any_poisoned(ps[i], 1));  // freed: poisoned
+    }
+  }
+  for (std::size_t i = 1; i < ps.size(); i += 2) {
+    pool.deallocate(ps[i], 40);
+  }
+  EXPECT_EQ(pool.live_blocks(), 0U);
+  pool.release_quarantine();
+}
+
+TEST(Pool, PoisonState) {
+  PG_ONLY_ASAN();
+  pg::Pool pool(opts64());
+  void* p = pool.allocate(40);
+  EXPECT_FALSE(pg::detail::any_poisoned(p, 40));
+  EXPECT_TRUE(pg::detail::any_poisoned(static_cast<char*>(p) + 40, 1));
+  pool.deallocate(p, 40);
+  EXPECT_TRUE(pg::detail::any_poisoned(p, 1));
+}
