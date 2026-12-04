@@ -124,3 +124,31 @@ TEST(Hardened, ObserveDropsBadFree) {
   EXPECT_EQ(pool.live_blocks(), 0U);
   EXPECT_EQ(g_seen.load(), 3);  // valid frees never count
 }
+
+TEST(Hardened, SlabWrongSize) {
+  PG_ONLY_FAST();
+  EXPECT_DEATH(
+      {
+        pg::SlabOptions o;
+        o.hardened = true;
+        pg::Slab slab(o);
+        void* p = slab.allocate(64);
+        slab.deallocate(p, 200);  // routed to the 256-byte pool, which does not own it
+      },
+      "which pool 'slab/256' does not own \\(wrong pool or wrong size\\?\\)");
+}
+
+TEST(Hardened, OffIsUnchanged) {
+  PG_ONLY_FAST();
+  const std::uint64_t before = pg::hardening_violations();
+  pg::Pool pool(hardened_orders(false));
+  void* first = pool.allocate(48);
+  pool.deallocate(first, 48);
+  for (int i = 0; i < 10000; ++i) {
+    void* p = pool.allocate(48);
+    ASSERT_EQ(p, first);  // LIFO reuse, exactly as before
+    pool.deallocate(p, 48);
+  }
+  EXPECT_EQ(pool.live_blocks(), 0U);
+  EXPECT_EQ(pg::hardening_violations(), before);
+}
