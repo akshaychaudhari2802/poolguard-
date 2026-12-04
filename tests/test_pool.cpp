@@ -316,3 +316,26 @@ TEST(Pool, ForeignDies) {
       },
       "was not allocated by pool");
 }
+
+TEST(Pool, WrongPoolSaysWhichOwner) {
+  PG_ONLY_CHECKED();
+  EXPECT_DEATH(
+      {
+        pg::Pool a(opts64("a"));
+        pg::Pool b(opts64("b"));
+        void* p = a.allocate(40);
+        b.deallocate(p, 40);
+      },
+      "was not allocated by pool 'b'.*it belongs to pool 'a'");
+}
+
+TEST(Pool, SizeMismatchDies) {
+  PG_ONLY_CHECKED();
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(opts64("orders"));
+        void* p = pool.allocate(40);
+        pool.deallocate(p, 48);
+      },
+      "size mismatch");
+}
