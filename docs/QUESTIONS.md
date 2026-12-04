@@ -13,3 +13,8 @@ GitHub only runs workflows from the repository root, so CI is
 `.github/workflows/poolguard-ci.yml` (with `working-directory: poolguard`) instead of
 `poolguard/.github/workflows/ci.yml`. Moving poolguard to its own repo = move the folder, move the
 workflow into it, drop `working-directory` and the `paths:` filters.
+
+## 4. Extra private headers
+`src/constants.hpp` (`kChunkAlign`, `kRedzoneAlign`, `effective_redzone`) and
+`src/guard/report.hpp` (`emit_report`, `check_failed`, `POOLGUARD_CHECK`, `install_asan_hook`).
+The spec's tree has no home for these shared internals.
