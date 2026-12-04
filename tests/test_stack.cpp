@@ -28,3 +28,10 @@ TEST(Stack, Formats) {
   EXPECT_EQ(out.rfind("    #0", 0), 0U) << out;
   EXPECT_EQ(out.back(), '\n');
 }
+
+TEST(Stack, EmptyStackSaysSo) {
+  const pd::StackTrace st{};
+  std::string out;
+  pd::append_stack(st, &out);
+  EXPECT_NE(out.find("(no stack available)"), std::string::npos);
+}
