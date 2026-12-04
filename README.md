@@ -19,6 +19,55 @@ resource),
 [WebKit](https://github.com/WebKit/WebKit/blob/main/Source/WTF/wtf/Bag.h) (ASan annotations
 across its allocators). poolguard solves it once.
 
+## Quick start
+
+```cpp
+#include <poolguard/pool.hpp>
+
+poolguard::PoolOptions opts;
+opts.block_size = 64;
+opts.name = "orders";                 // shows up in bug reports
+poolguard::Pool pool(opts);
+
+void* p = pool.allocate(48);          // up to 64 bytes
+pool.deallocate(p, 48);               // give back the same size you asked for
+```
+
+STL and `std::pmr` containers, and plain C:
+
+```cpp
+poolguard::Slab slab;                                      // any size: 16 … 1024 pooled, bigger from upstream
+using Alloc = poolguard::StdAllocator<int, poolguard::Slab>;
+std::vector<int, Alloc> numbers{Alloc(slab)};
+
+poolguard::PmrResource<poolguard::Slab> resource(slab);
+std::pmr::vector<int> more(&resource);
+
+poolguard::Synchronized<poolguard::Pool> shared(opts);     // one mutex around each call
+```
+
+```c
+#include <poolguard/poolguard.h>
+pg_pool* pool = NULL;
+if (pg_pool_create(64, 1024, 0, &pool) != PG_OK) { /* handle error */ }
+void* p = pg_pool_alloc(pool);
+pg_pool_free(pool, p);      /* PG_NOT_OWNED for a pointer that is not from this pool */
+pg_pool_destroy(pool);
+```
+
+Build and test (CMake ≥ 3.21, Ninja, GCC ≥ 11 or Clang ≥ 14):
+
+```bash
+cmake --preset asan && cmake --build --preset asan && ctest --preset asan
+```
+
+Use it from another project after `cmake --install build/release --prefix <dir>`:
+
+```cmake
+find_package(poolguard 0.1 REQUIRED)
+target_link_libraries(app PRIVATE poolguard::poolguard)
+```
+
 ## The bug zoo: what a report looks like
 
 Planted bugs (`tests/zoo/`) — use after free, double free, overflow into the redzone, arena use
