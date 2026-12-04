@@ -55,6 +55,29 @@ plus `pointer 0x… was not allocated by pool 'b'  it belongs to pool 'a'`,
 `size mismatch freeing 0x…: allocated 24 bytes, freed with 200`, and a leak list when a pool is
 destroyed with live blocks. Link with `-rdynamic` so stacks show function names.
 
+## Real-time mode
+
+For teams that may not touch the heap after start-up (automotive, industrial, medical):
+
+```cpp
+alignas(64) static unsigned char buffer[1 << 20];
+poolguard::BufferUpstream up(buffer, sizeof buffer);
+poolguard::Pool pool(poolguard::realtime_pool_options(64, 4096, up));
+// From here on: no upstream calls, no global heap use (fast mode), O(1) allocate and deallocate.
+```
+
+| Guarantee | Why it holds | Test |
+|---|---|---|
+| No upstream call after the constructor | `preallocate` + `max_chunks = 1` | `Realtime.NoUpstreamAfterInit` (`CountingUpstream::lock()` aborts on any call) |
+| No global heap use after the constructor (fast mode) | the free stack is reserved in the constructor | `RealtimeNoHeap.Loop` replaces all 8 `operator new` forms; 100 000 cycles, count unchanged |
+| O(1) allocate and deallocate | one `pop_back` / `push_back` on a reserved vector | code review; benchmark is flat |
+| Clean failure when full | `try_allocate` returns `nullptr`, `allocate` throws `std::bad_alloc` | exhaust the pool |
+
+**Checked builds still use the heap** for the history registry (stacks, records); the no-heap
+guarantee is for fast builds. `realtime_pool_bytes(block, count)` says how big the buffer must be;
+`realtime_arena_options` does the same for an Arena. Field mode never samples a real-time pool
+(`mprotect` is a system call).
+
 ## Allocators
 
 * **Pool** — fixed-size slots; free slots live in an external stack (never inside freed memory).
