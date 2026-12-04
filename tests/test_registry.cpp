@@ -66,6 +66,25 @@ TEST(Registry, ForgetRange) {
 #endif
 }
 
+TEST(Registry, MarkOwnerFreed) {
+  PG_ONLY_CHECKED();
+#if POOLGUARD_CHECKED
+  pd::Registry& reg = pd::Registry::instance();
+  const std::uint32_t a = reg.register_owner("arena", "reg-mark-a");
+  const std::uint32_t b = reg.register_owner("arena", "reg-mark-b");
+  reg.on_alloc(a, at(256), 8, 16);
+  reg.on_alloc(a, at(256 + 32), 8, 16);
+  reg.on_alloc(b, at(256 + 64), 8, 16);
+  EXPECT_EQ(reg.live_count(a), 2U);
+  reg.mark_owner_freed(a);
+  EXPECT_EQ(reg.live_count(a), 0U);
+  EXPECT_EQ(reg.live_count(b), 1U);
+  EXPECT_EQ(reg.check_free(a, at(256), 8), pd::FreeVerdict::kAlreadyFree);
+  reg.unregister_owner(a);
+  reg.unregister_owner(b);
+#endif
+}
+
 TEST(Registry, Describe) {
   PG_ONLY_CHECKED();
 #if POOLGUARD_CHECKED
