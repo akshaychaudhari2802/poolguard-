@@ -292,3 +292,27 @@ TEST(Pool, StackStartsAtCaller) {
   const std::string first = t.substr(at, t.find('\n', at + 20) - at);
   EXPECT_NE(first.find("pg_leak_here"), std::string::npos) << t;
 }
+
+TEST(Pool, DoubleFreeDies) {
+  PG_ONLY_CHECKED();
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(opts64("orders"));
+        void* p = pool.allocate(40);
+        pool.deallocate(p, 40);
+        pool.deallocate(p, 40);
+      },
+      "poolguard: double free of 0x[0-9a-f]+ \\(size 40\\) in pool 'orders'.*first freed at.*freed "
+      "again at");
+}
+
+TEST(Pool, ForeignDies) {
+  PG_ONLY_CHECKED();
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(opts64("orders"));
+        int local = 0;
+        pool.deallocate(&local, sizeof local);
+      },
+      "was not allocated by pool");
+}
