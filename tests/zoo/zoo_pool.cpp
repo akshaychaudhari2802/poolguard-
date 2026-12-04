@@ -59,3 +59,15 @@ TEST(Zoo, PoolDoubleFree) {
       },
       "poolguard: double free");
 }
+
+TEST(Zoo, NaiveMisses) {
+  EXPECT_EXIT(
+      {
+        NaivePool pool(64, 16);
+        volatile char* v = static_cast<char*>(pool.allocate());
+        pool.deallocate(const_cast<char*>(v));
+        v[0] = 1;  // use after free: nobody notices
+        std::exit(0);
+      },
+      ::testing::ExitedWithCode(0), "");
+}
