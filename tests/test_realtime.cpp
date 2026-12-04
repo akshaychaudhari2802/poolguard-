@@ -68,3 +68,14 @@ TEST(Realtime, BytesHelperIsEnough) {
     pool.deallocate(p, 64);
   }
 }
+
+TEST(Realtime, BytesHelperOverflowIsZero) {
+  EXPECT_EQ(pg::realtime_pool_bytes(static_cast<std::size_t>(-1), 2), 0U);
+  EXPECT_EQ(pg::realtime_pool_bytes(64, static_cast<std::size_t>(-1)), 0U);
+}
+
+TEST(Realtime, NeverSamples) {
+  alignas(64) static unsigned char buffer[1 << 14];
+  pg::BufferUpstream buf(buffer, sizeof buffer);
+  EXPECT_EQ(pg::realtime_pool_options(64, 16, buf).sample_every, 0U);
+}
