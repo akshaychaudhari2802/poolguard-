@@ -73,3 +73,9 @@ Not a class: options that preallocate exactly one chunk from a `BufferUpstream` 
 `RealtimeNoHeap.Loop` replaces all global `operator new` forms and proves zero heap calls in
 100 000 cycles in release. The spec's mutation check (remove the constructor reserve) cannot fail
 by construction (QUESTIONS #5); a stronger mutation (heap use in `deallocate`) does fail.
+
+## M8 — C API
+Opaque `pg_pool` / `pg_arena` wrapping the C++ classes; every body that can throw is wrapped so no
+exception crosses into C; `pg_pool_free` checks `owns()` first, so a foreign pointer is
+`PG_NOT_OWNED` in every build mode. The header compiles as C11 with `-Wall -Wextra -Wpedantic
+-Werror` (gcc and clang) and `nm` shows the `pg_*` symbols unmangled.
