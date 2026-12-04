@@ -40,3 +40,27 @@ TEST(Buffer, FullReturnsNull) {
   EXPECT_EQ(up.allocate_chunk(300, 16), nullptr);
   EXPECT_EQ(up.used(), 0U);
 }
+
+TEST(Counting, Counts) {
+  pg::CountingUpstream c(pg::heap_upstream());
+  void* a = c.allocate_chunk(100, 64);
+  void* b = c.allocate_chunk(200, 64);
+  void* d = c.allocate_chunk(300, 64);
+  c.deallocate_chunk(a, 100, 64);
+  c.deallocate_chunk(b, 200, 64);
+  EXPECT_EQ(c.allocations(), 3U);
+  EXPECT_EQ(c.deallocations(), 2U);
+  EXPECT_EQ(c.live_bytes(), 300U);
+  c.deallocate_chunk(d, 300, 64);
+  EXPECT_EQ(c.live_bytes(), 0U);
+}
+
+TEST(Counting, LockAborts) {
+  EXPECT_DEATH(
+      {
+        pg::CountingUpstream c(pg::heap_upstream());
+        c.lock();
+        (void)c.allocate_chunk(64, 64);
+      },
+      "poolguard: upstream used after lock");
+}
