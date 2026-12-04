@@ -61,3 +61,9 @@ Twelve size-class Pools (16 … 1024), names `slab/<size>`; bigger or over-align
 straight to upstream with a left pad and a redzone in checked mode. `Registry::check_size` runs
 before routing, so a wrong size is reported as a size mismatch rather than as "not allocated by
 pool 'slab/256'".
+
+## M6 — Adapters
+`StdAllocator` holds a pointer (allocators are not copyable) and compares by resource.
+`PmrResource` costs one virtual call per operation — the price of runtime polymorphism in
+`std::pmr`. `Synchronized<A>` is one mutex around every call, the same model as
+`std::pmr::synchronized_pool_resource`; TSan is clean on 8 threads × 100 000 operations.
