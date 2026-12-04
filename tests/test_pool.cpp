@@ -98,3 +98,27 @@ TEST(Pool, ZeroSize) {
   pool.deallocate(p, 0);
   EXPECT_EQ(pool.live_blocks(), 0U);
 }
+
+TEST(Pool, LiveCount) {
+  pg::Pool pool(opts64());
+  std::vector<void*> ps;
+  for (int i = 0; i < 5; ++i) {
+    ps.push_back(pool.allocate(32));
+  }
+  pool.deallocate(ps[0], 32);
+  pool.deallocate(ps[1], 32);
+  EXPECT_EQ(pool.live_blocks(), 3U);
+  for (std::size_t i = 2; i < ps.size(); ++i) {
+    pool.deallocate(ps[i], 32);
+  }
+}
+
+TEST(Pool, LifoReuse) {
+  PG_ONLY_FAST();
+  pg::Pool pool(opts64());
+  void* p = pool.allocate(64);
+  pool.deallocate(p, 64);
+  void* q = pool.allocate(64);
+  EXPECT_EQ(q, p);
+  pool.deallocate(q, 64);
+}
