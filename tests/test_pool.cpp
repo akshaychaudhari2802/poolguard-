@@ -262,3 +262,33 @@ TEST(Pool, PoisonState) {
   pool.deallocate(p, 40);
   EXPECT_TRUE(pg::detail::any_poisoned(p, 1));
 }
+
+TEST(Pool, LeakReport) {
+  PG_ONLY_CHECKED();
+  const pgtest::CaptureReports cap;
+  {
+    pg::Pool pool(opts64("leaky"));
+    (void)pool.allocate(40);
+    (void)pool.allocate(40);
+  }
+  EXPECT_NE(cap.text().find("pool 'leaky' destroyed with 2 live block(s)"), std::string::npos)
+      << cap.text();
+}
+
+// The first frame of a recorded stack is the caller of allocate (not poolguard internals), even
+// when allocate is reached through an adapter-free direct call.
+__attribute__((noinline)) void* pg_leak_here(pg::Pool& pool) { return pool.allocate(40); }
+
+TEST(Pool, StackStartsAtCaller) {
+  PG_ONLY_CHECKED();
+  const pgtest::CaptureReports cap;
+  {
+    pg::Pool pool(opts64("frames"));
+    (void)pg_leak_here(pool);
+  }
+  const std::string& t = cap.text();
+  const std::size_t at = t.find("allocated at:\n    #0 ");
+  ASSERT_NE(at, std::string::npos) << t;
+  const std::string first = t.substr(at, t.find('\n', at + 20) - at);
+  EXPECT_NE(first.find("pg_leak_here"), std::string::npos) << t;
+}
