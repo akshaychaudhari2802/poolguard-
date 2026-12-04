@@ -89,3 +89,17 @@ if(_pg_valgrind)
     COMMAND ${POOLGUARD_VALGRIND_EXE} --error-exitcode=0 $<TARGET_FILE:zoo_valgrind_uaf>)
   set_tests_properties(zoo_valgrind_uaf PROPERTIES PASS_REGULAR_EXPRESSION "Invalid (read|write)")
 endif()
+
+# M11: a tiny external project can find_package(poolguard) against the install tree.
+add_test(NAME consumer.find_package
+  COMMAND ${CMAKE_COMMAND}
+    -DPG_BUILD_DIR=${PROJECT_BINARY_DIR}
+    -DPG_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/consumer_work
+    -DPG_CONSUMER_SRC=${CMAKE_CURRENT_SOURCE_DIR}/consumer
+    -DPG_GENERATOR=${CMAKE_GENERATOR}
+    -DPG_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+    -DPG_C_COMPILER=${CMAKE_C_COMPILER}
+    -DPG_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+    "-DPG_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
+    "-DPG_EXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/consumer/run_consumer.cmake)
