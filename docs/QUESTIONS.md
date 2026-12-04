@@ -94,3 +94,21 @@ Prescribed lines that tidy flags carry `NOLINT(check): reason`, as the rules req
 * Commits: the spec asks for one commit per task (`M<n>.<task>: ...`). The work was built and
   verified in one session, so it landed as a few commits; the per-milestone record is in
   DESIGN_LOG.md.
+
+## 12. Hardened mode (M10) decisions  — added with the 2026 addition
+* `ChunkRef::begin` is the chunk base, not the first user pointer, and `slot_of` subtracts
+  `redzone_`. Hardened mode runs only in fast builds (redzone 0), but `owns()` uses the same index
+  in checked builds, where redzones exist.
+* `sorted_chunks_` is kept in every mode (it backs `owns()`); `live_bits_` only when hardened.
+* A pool cannot grow past 2^32 - 1 chunks (`ChunkRef::ordinal` is 32 bits); `add_chunk` returns
+  false there.
+* The trap is `__builtin_trap()`: SIGILL on x86-64, SIGTRAP on ARM64. Other compilers fall back
+  to `std::abort()`.
+* Added a `hardened` preset (release + `-DPOOLGUARD_HARDENED=ON`) and a CI matrix entry, so the
+  whole suite runs with hardening on by default.
+* Extra tests beyond the doc's six: `Hardened.ManyChunksNoFalsePositives`,
+  `Hardened.RealtimePoolStillWorks`, `Hardened.CheckedBuildsIgnoreTheFlag`,
+  `RealtimeNoHeap.LoopHardened`, and the `hardened_demo.off` / `hardened_demo.on` CTests.
+* The doc renumbers Valgrind to M11 and Benchmarks to M12; DESIGN_LOG uses the new numbers.
+* Measured cost is +3.3 to +4.7 ns per operation (verification run), against the doc's "a few ns". Fastmod
+  and a one-chunk fast path were tried and dropped (no measurable gain); see DESIGN_LOG M10.
