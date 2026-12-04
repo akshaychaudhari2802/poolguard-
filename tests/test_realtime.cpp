@@ -32,3 +32,39 @@ TEST(Realtime, NoUpstreamAfterInit) {
     pool.deallocate(p, 64);
   }
 }
+
+TEST(Realtime, ArenaNoGrowth) {
+  alignas(64) static unsigned char buffer[1 << 16];
+  pg::BufferUpstream buf(buffer, sizeof buffer);
+  pg::CountingUpstream up(buf);
+  pg::Arena arena(pg::realtime_arena_options(sizeof buffer - 64, up));
+  EXPECT_EQ(up.allocations(), 1U);
+  up.lock();
+  for (int round = 0; round < 1000; ++round) {
+    for (int i = 0; i < 20; ++i) {
+      ASSERT_NE(arena.try_allocate(100), nullptr);
+    }
+    arena.reset();
+  }
+  while (arena.try_allocate(100) != nullptr) {
+  }
+  EXPECT_EQ(arena.try_allocate(100), nullptr);
+  EXPECT_EQ(up.allocations(), 1U);
+}
+
+TEST(Realtime, BytesHelperIsEnough) {
+  const std::size_t bytes = pg::realtime_pool_bytes(64, 1000);
+  ASSERT_GT(bytes, 0U);
+  std::vector<unsigned char> storage(bytes);  // exactly that many bytes, any alignment
+  pg::BufferUpstream buf(storage.data(), storage.size());
+  pg::Pool pool(pg::realtime_pool_options(64, 1000, buf));
+  std::vector<void*> ps;
+  ps.reserve(1000);
+  for (int i = 0; i < 1000; ++i) {
+    ps.push_back(pool.allocate(64));
+  }
+  EXPECT_EQ(pool.try_allocate(64), nullptr);
+  for (void* p : ps) {
+    pool.deallocate(p, 64);
+  }
+}
