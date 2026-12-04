@@ -31,6 +31,14 @@ jobs:
           set -- ${{ matrix.pair }}; echo "CC=$1" >> $GITHUB_ENV; echo "CXX=$2" >> $GITHUB_ENV
       - run: cmake --preset debug && cmake --build --preset debug && ctest --preset debug
 
+  tsan:
+    runs-on: ubuntu-24.04
+    env: { CC: clang-18, CXX: clang++-18 }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build clang-18 libclang-rt-18-dev && sudo sysctl vm.mmap_rnd_bits=28
+      - run: cmake --preset tsan && cmake --build --preset tsan && ctest --preset tsan
+
   tidy:
     runs-on: ubuntu-24.04
     env: { CC: clang-18, CXX: clang++-18 }
