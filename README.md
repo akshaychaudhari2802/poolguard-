@@ -221,46 +221,50 @@ and C++26 standard library hardening (P3471), applied to a custom pool.
 
 Nanoseconds per operation (median CPU time of 5 repetitions ÷ 2000: each iteration allocates
 1000 blocks, then frees them in a fixed shuffled order). Release preset, GCC 13.3 `-O3`, field
-mode enabled for the whole run. Intel Xeon @ 2.30 GHz, 4 vCPUs (a Firecracker cloud VM),
-Ubuntu 24.04, 2026-12-02. Raw data: `build/release/bench/bench.json` from
-`./bench_alloc --benchmark_repetitions=5 --benchmark_report_aggregates_only=true`.
+mode enabled for the whole run. Intel Xeon, 4 vCPUs @ 2.1 GHz (a Firecracker cloud VM), Ubuntu
+24.04, 2026-12-04 — produced by the end-to-end run of `scripts/verify.sh`
+([`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md)).
 
 | Benchmark | 32 B | 64 B | 256 B |
 |---|---:|---:|---:|
-| `BM_Malloc` (`std::malloc`/`free`) | 4.63 | 5.05 | 13.23 |
-| `BM_NewDelete` | 6.33 | 6.42 | 12.34 |
-| `BM_NaivePool` (30-line header-only pool, fully inlined) | 0.70 | 0.82 | 0.82 |
-| **`BM_Pool`** (poolguard, release) | **1.76** | **1.53** | **2.14** |
-| `BM_PoolSampled` (field mode, 1 in 5,000) | 2.45 | 3.01 | 2.40 |
-| `BM_PoolViaPmr` (one virtual call more) | 1.95 | 1.85 | 2.20 |
-| `BM_PmrUnsyncPool` (`std::pmr::unsynchronized_pool_resource`) | 8.39 | 7.43 | 9.43 |
-| `BM_Arena` (1000 allocations, then `reset()`) | 1.39 | 1.19 | 1.22 |
-| `BM_PmrMonotonic` (`monotonic_buffer_resource`, then `release()`) | 0.70 | 0.75 | 1.06 |
+| `BM_Malloc` (`std::malloc`/`free`) | 6.31 | 6.95 | 14.20 |
+| `BM_NewDelete` | 7.62 | 7.97 | 16.26 |
+| `BM_NaivePool` (30-line header-only pool, fully inlined) | 1.00 | 1.02 | 1.02 |
+| **`BM_Pool`** (poolguard, release) | **2.89** | **2.94** | **3.26** |
+| **`BM_PoolHardened`** (same, `hardened = true`) | **6.21** | **7.62** | **7.22** |
+| `BM_PoolSampled` (field mode, 1 in 5,000) | 4.40 | 4.11 | 4.00 |
+| `BM_PoolViaPmr` (one virtual call more) | 3.16 | 3.42 | 3.12 |
+| `BM_PmrUnsyncPool` (`std::pmr::unsynchronized_pool_resource`) | 12.59 | 11.40 | 10.77 |
+| `BM_Arena` (1000 allocations, then `reset()`) | 1.40 | 1.66 | 1.57 |
+| `BM_PmrMonotonic` (`monotonic_buffer_resource`, then `release()`) | 0.87 | 0.97 | 1.01 |
 
 | Mixed sizes 16–512 B / lists | ns/op |
 |---|---:|
-| `BM_Slab` | 4.51 |
-| `BM_PmrUnsyncPoolMixed` | 13.95 |
-| `BM_ListStd` (`std::list<int>`, push_back + pop_front) | 8.23 |
-| `BM_ListPool` (same list on a `Pool`) | 2.80 |
+| `BM_Slab` | 6.44 |
+| `BM_PmrUnsyncPoolMixed` | 18.56 |
+| `BM_ListStd` (`std::list<int>`, push_back + pop_front) | 11.01 |
+| `BM_ListPool` (same list on a `Pool`) | 5.91 |
 
 **What this shows, said plainly:**
 
-* poolguard's release `Pool` is 3–6× faster than `malloc` and 4–5× faster than
-  `std::pmr::unsynchronized_pool_resource`; `Slab` is 3× faster than the standard pool resource on
-  mixed sizes; a `std::list` on a `Pool` is 3× faster than on the heap.
+* poolguard's release `Pool` is 2–4× faster than `malloc` and 3–4× faster than
+  `std::pmr::unsynchronized_pool_resource`; `Slab` is 2.9× faster than the standard pool resource
+  on mixed sizes; a `std::list` on a `Pool` is 1.9× faster than on the heap.
+* **Hardened mode costs +3.3 to +4.7 ns per operation** (2.2–2.6× `BM_Pool`): a binary search
+  and a bitmap read-modify-write on every allocate and free. That is the price of catching every
+  double, foreign and interior free; it is still faster than `malloc` at 256 B and about 2× faster
+  than `std::pmr::unsynchronized_pool_resource`. `BM_Pool` keeps `hardened = false`. Two
+  optimisations (Lemire fastmod for the stride division, a one-chunk fast path) were measured and
+  did not help, so they were not kept (`docs/DESIGN_LOG.md`, M10).
 * **The spec's "within 5% of a minimal hand-written pool" target is not met:** `BM_Pool` is
-  1.9–2.6× `BM_NaivePool`, about 1 ns more per operation. Investigation (`docs/DESIGN_LOG.md`, M11):
-  the baseline is header-only and fully inlined into the loop, while poolguard's allocator bodies
-  live in the library (a fixed design decision). The same naive pool behind a non-inlined call, or
-  poolguard built with LTO, lands in the same range. The rest is argument validation, the field-mode
-  hooks and a stack-protector canary. On this VM, run-to-run noise for identical code reached 2×,
-  so a 5% comparison cannot be validated here either way; it needs a quiet bare-metal machine.
-* **The "field mode within 10%" target is not met at 1 in 5,000 on this machine:** one sampled
-  allocate+free costs about 3.2 µs (two `mprotect` calls ≈ 1.0 µs, two `backtrace()` calls ≈ 1.3 µs),
-  which is +0.65 ns per allocation at 1 in 5,000 — large next to a ~1.7 ns pool operation. About
-  1 in 10,000 or rarer keeps it under 10% here. (GWP-ASan samples `malloc`, which costs 5–13 ns, so
-  the same sampling cost is relatively smaller there.)
+  2.9–3.2× `BM_NaivePool`, about 2 ns more per operation. The baseline is header-only and fully
+  inlined into the loop, while poolguard's allocator bodies live in the library (a fixed design
+  decision); the same naive pool behind a non-inlined call, or poolguard built with LTO, lands in
+  the same range. Run-to-run noise on this VM reached 2× for identical code, so a 5% comparison
+  needs a quiet bare-metal machine.
+* **The "field mode within 10%" target is not met at 1 in 5,000 on this machine** (1.23–1.52×):
+  one sampled allocate+free costs about 3.2 µs (two `mprotect` + two `backtrace()` calls), large
+  next to a ~3 ns pool operation. About 1 in 10,000 or rarer keeps it under 10% here.
 
 ## Build modes
 
@@ -321,29 +325,40 @@ guarantee is for fast builds. `realtime_pool_bytes(block, count)` says how big t
 
 ## Verification
 
-Everything below was run for v0.1 in the development container (x86-64, Ubuntu 24.04). The
-GitHub Actions workflow (`.github/workflows/poolguard-ci.yml` at the repository root) runs the same
-jobs; its results could not be read from the development environment.
+One command runs every check end to end and writes a report:
 
-| Configuration | Result |
+```bash
+scripts/verify.sh            # full: about 17 minutes on 4 vCPUs
+scripts/verify.sh --quick    # GCC debug/asan/release/hardened + demos + static checks: about 2 minutes
+```
+
+It builds and tests every preset with GCC 13 and Clang 18 (debug, asan + UBSan, release,
+hardened, tsan, valgrind, clang-tidy), the oldest supported compilers (GCC 11, Clang 14), ARM64
+(cross-compiled, run under qemu-user), runs all four demos and the bug zoo outside GoogleTest and
+checks their output, checks the C header as strict C11, the unmangled `pg_*` symbols, both ODR
+guards, clang-format and the C++20 ban list, and runs the benchmark. It exits non-zero if any stage
+fails; a missing toolchain is reported as SKIP, never as a pass.
+
+Last run (2026-12-04, x86-64 Ubuntu 24.04): **28 passed, 0 failed, 0 skipped** — full report in
+[`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md).
+
+| Stage | Result |
 |---|---|
-| GCC 13 `debug` | 97/97 passed (2 preset-specific skips) |
-| GCC 13 `asan` (ASan + UBSan), incl. 10 bug-zoo tests | 106/106 passed |
-| GCC 13 `release`, incl. `RealtimeNoHeap.Loop` and the field demo | 99/99 passed |
-| GCC 13 `tsan` | 97/97 passed, no reports |
-| GCC 13 `valgrind` (every test binary under memcheck + `zoo_valgrind_uaf`) | 111/111 passed |
-| Clang 18 `debug` / `asan` / `release` / `tsan` | 97 / 106 / 99 / 97 passed |
-| `tidy` preset (clang-tidy 18, warnings as errors) | clean |
-| Oldest compilers: GCC 11 / Clang 14 `debug` | 97/97 passed each |
-| ARM64 (cross GCC 13 + qemu-user) `debug` / `release` | 96/96, 98/98 passed |
-| `find_package(poolguard)` from the install tree | passed (CTest `consumer.find_package`) |
-| C API header as C11 `-Wall -Wextra -Wpedantic -Werror`; `nm` shows `pg_*` unmangled | yes |
-| Mode mismatch: ASan `config.hpp` without `-fsanitize=address` / wrong library mode | `#error` / link error, as designed |
+| GCC 13 `debug` / `asan` (incl. bug zoo) / `release` / `hardened` | 106 / 115 / 111 / 111 passed |
+| GCC 13 `tsan` / `valgrind` | 106 / 121 passed |
+| Clang 18 `debug` / `asan` / `release` / `hardened` / `tsan` | 106 / 115 / 111 / 111 / 106 passed |
+| `tidy` (clang-tidy 18, warnings as errors) | clean, 106 passed |
+| Oldest compilers: GCC 11 / Clang 14 | 106 / 106 passed |
+| ARM64 under qemu: `debug` / `hardened` | 105 / 110 passed |
+| Demos: field off/on, hardened off/on, ASan zoo | all as expected |
+| C11 header, `pg_*` symbols, ODR compile and link guards, format, no C++20 | all pass |
 
-Skips are the spec's preset-specific tests: checked-only tests in `release`, field-mode tests under
-ASan (ASan owns SIGSEGV), `Pool.LifoReuse` (fast only), `Pool.PoisonState` (ASan only).
-Mutation checks: the stack-trimming tests fail when trimming is disabled; `RealtimeNoHeap.Loop`
-fails when `deallocate` is made to touch the heap.
+Skips inside a preset are the spec's mode-specific tests (checked-only tests in release builds,
+field-mode tests under ASan, hardened tests in checked builds, `Pool.LifoReuse` fast-only,
+`Pool.PoisonState` ASan-only). Mutation checks: the stack-trimming tests fail when trimming is
+disabled; `RealtimeNoHeap.Loop` fails when `deallocate` is made to touch the heap; 5 of the 6
+hardened tests fail when the hardened check is disabled. The GitHub Actions workflow runs the same
+configurations; its results cannot be read from the development environment.
 
 Design notes: [`docs/DESIGN_LOG.md`](docs/DESIGN_LOG.md). Decisions the spec left open:
 [`docs/QUESTIONS.md`](docs/QUESTIONS.md). Licence: MIT.
