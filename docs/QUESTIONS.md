@@ -36,3 +36,9 @@ it does not, because the spec's own `add_chunk` pseudocode reserves `free_` whil
 preallocates, so the constructor reserve is redundant for real-time pools. The test is not
 toothless: injecting real heap use into `deallocate` (`free_.shrink_to_fit()`) makes it fail with
 200 216 vs 216 allocations. Suggest rewording the acceptance check to that mutation.
+
+## 6. HeapUpstream details  — QUESTION(#6)
+* `deallocate_chunk` uses the unsized `::operator delete(p, std::align_val_t)`: Clang before 19 does
+  not enable sized deallocation by default, so the sized form did not compile with clang-18.
+* `heap_upstream()` builds the object with placement new in static storage instead of
+  `new HeapUpstream`: same "never destroyed" effect, but cannot throw inside a `noexcept` function.
