@@ -1,0 +1,15 @@
+Checks: >
+  -*,bugprone-*,cert-*,clang-analyzer-*,cppcoreguidelines-*,misc-*,modernize-*,
+  performance-*,portability-*,readability-*,
+  -modernize-use-trailing-return-type,-readability-magic-numbers,
+  -cppcoreguidelines-avoid-magic-numbers,-cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,-cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-no-malloc,-cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-avoid-c-arrays,-modernize-avoid-c-arrays,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -readability-identifier-length,-bugprone-easily-swappable-parameters,
+  -modernize-use-nodiscard,-cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-macro-usage,-cert-err58-cpp,
+  -misc-include-cleaner,-misc-non-private-member-variables-in-classes
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*/(include|src)/.*'
