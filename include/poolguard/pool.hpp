@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <poolguard/config.hpp>
 #include <poolguard/detail/quarantine.hpp>
+#include <poolguard/hardening.hpp>
 #include <poolguard/status.hpp>
 #include <poolguard/upstream.hpp>
 #include <string>
@@ -21,6 +22,9 @@ struct PoolOptions {
   std::size_t redzone = 16;      // checked mode only; rounded up to a multiple of 16
   const char* name = "pool";     // copied; shows in reports
   std::size_t sample_every = 0;  // field mode (M9): about 1 in N allocations is guarded; 0 = never
+  // Hardened mode (M10): catch double, foreign and interior frees on every call. Fast builds only
+  // (checked builds already check everything). Default from CMake -DPOOLGUARD_HARDENED=ON.
+  bool hardened = POOLGUARD_HARDENED_DEFAULT != 0;
 };
 
 class Pool {
@@ -38,7 +42,7 @@ class Pool {
   void deallocate(void* p, std::size_t size, std::size_t align = kMaxAlign) noexcept;
   const char* name() const noexcept;
 
-  bool owns(const void* p) const noexcept;  // O(number of chunks)
+  bool owns(const void* p) const noexcept;  // O(log number of chunks)
   std::size_t block_size() const noexcept;
   std::size_t live_blocks() const noexcept;
   std::size_t capacity_blocks() const noexcept;  // chunks_.size() * blocks_per_chunk
@@ -56,6 +60,9 @@ class Pool {
   void* allocate_from(std::size_t size, std::size_t align, const void* caller) noexcept;
   void deallocate_from(void* p, std::size_t size, const void* caller) noexcept;
   bool add_chunk() noexcept;
+  // Private helper: the slot index of user pointer p, or false with *why = kNotOwned /
+  // kInteriorPointer. Binary search over sorted_chunks_.
+  bool slot_of(const void* p, std::size_t* slot, Violation* why) const noexcept;
   void release_all() noexcept;      // private helper: returns every chunk to upstream
   std::size_t next_gap() noexcept;  // private helper: field-mode sampling gap
   std::size_t block_size_;
@@ -72,6 +79,14 @@ class Pool {
   std::size_t sample_every_ = 0;  // field mode (M9): these three exist in every build mode
   std::size_t sample_countdown_ = 0;
   std::uint64_t sample_rng_ = 0;
+  // Hardened mode (M10) and the O(log chunks) owns(): these exist in every build mode.
+  struct ChunkRef {
+    std::uintptr_t begin, end;
+    std::uint32_t ordinal;
+  };
+  bool hardened_ = false;                 // forced to false in checked builds
+  std::vector<ChunkRef> sorted_chunks_;   // sorted by begin; grown inside add_chunk's try block
+  std::vector<std::uint64_t> live_bits_;  // hardened only: 1 bit per slot, 1 = handed out
 #if POOLGUARD_CHECKED
   std::uint32_t owner_id_ = 0;
   detail::Quarantine quarantine_;

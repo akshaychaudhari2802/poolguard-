@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <new>
 #include <poolguard/detail/field_hooks.hpp>
@@ -41,6 +42,9 @@ std::size_t slot_size_for(std::size_t block_size) {
   return s;
 }
 
+// 64-bit words needed for a bitmap of n slots.
+std::size_t bit_words(std::size_t n) noexcept { return n / 64 + (n % 64 != 0 ? 1 : 0); }
+
 std::size_t stride_for(std::size_t slot_user, std::size_t redzone, std::size_t per_chunk) {
   if (detail::mul_overflows(redzone, 2) || detail::add_overflows(slot_user, 2 * redzone)) {
     throw std::invalid_argument("poolguard: slot size overflows");
@@ -62,13 +66,18 @@ Pool::Pool(const PoolOptions& options)
       blocks_per_chunk_(options.blocks_per_chunk),
       max_chunks_(options.max_chunks),
       upstream_(options.upstream != nullptr ? options.upstream : &heap_upstream()),
-      name_(options.name != nullptr ? options.name : "pool") {
+      name_(options.name != nullptr ? options.name : "pool"),
+      hardened_(POOLGUARD_CHECKED == 0 && options.hardened) {  // checked mode already checks
   chunks_.reserve(max_chunks_ != 0 ? max_chunks_ : 8);
+  sorted_chunks_.reserve(max_chunks_ != 0 ? max_chunks_ : 8);
   if (max_chunks_ > 0) {
     if (detail::mul_overflows(max_chunks_, blocks_per_chunk_)) {
       throw std::invalid_argument("poolguard: max_chunks * blocks_per_chunk overflows");
     }
     free_.reserve(max_chunks_ * blocks_per_chunk_);
+    if (hardened_) {
+      live_bits_.reserve(bit_words(max_chunks_ * blocks_per_chunk_));
+    }
   }
 #if POOLGUARD_CHECKED
   owner_id_ = detail::Registry::instance().register_owner("pool", name_);
@@ -112,12 +121,21 @@ bool Pool::add_chunk() noexcept {
     return false;
   }
   const std::size_t need = (chunks_.size() + 1) * blocks_per_chunk_;
+  if (chunks_.size() >= std::numeric_limits<std::uint32_t>::max()) {
+    return false;  // ChunkRef::ordinal is 32 bits
+  }
   try {
     if (free_.capacity() < need) {
       free_.reserve(std::max(need, 2 * free_.capacity()));
     }
     if (chunks_.size() == chunks_.capacity()) {
       chunks_.reserve(2 * chunks_.capacity() + 1);
+    }
+    if (sorted_chunks_.size() == sorted_chunks_.capacity()) {
+      sorted_chunks_.reserve(2 * sorted_chunks_.capacity() + 1);
+    }
+    if (hardened_) {
+      live_bits_.resize(bit_words(need), 0);  // new words: every slot free
     }
   } catch (...) {
     return false;
@@ -129,6 +147,13 @@ bool Pool::add_chunk() noexcept {
   detail::poison(mem, bytes);
   detail::vg_noaccess(mem, bytes);
   chunks_.push_back(Chunk{mem, bytes});
+  const ChunkRef ref{reinterpret_cast<std::uintptr_t>(mem),
+                     reinterpret_cast<std::uintptr_t>(mem) + bytes,
+                     static_cast<std::uint32_t>(chunks_.size() - 1)};  // fits: checked above
+  const auto pos =
+      std::upper_bound(sorted_chunks_.begin(), sorted_chunks_.end(), ref.begin,
+                       [](std::uintptr_t a, const ChunkRef& c) { return a < c.begin; });
+  sorted_chunks_.insert(pos, ref);  // capacity reserved above: no allocation, cannot throw
   for (std::size_t i = blocks_per_chunk_; i-- > 0;) {  // reverse: first allocations ascend
     free_.push_back(mem + i * stride_ + redzone_);
   }
@@ -182,6 +207,13 @@ void* Pool::allocate_from(std::size_t size, std::size_t align, const void* calle
   void* p = free_.back();
   free_.pop_back();
   ++live_;
+  if (hardened_) {
+    std::size_t slot = 0;
+    Violation why{};
+    if (slot_of(p, &slot, &why)) {
+      live_bits_[slot / 64] |= std::uint64_t{1} << (slot % 64);
+    }
+  }
 #if POOLGUARD_CHECKED
   detail::Registry::instance().on_alloc(owner_id_, p, s, (slot_user_ - s) + redzone_, caller);
 #else
@@ -202,6 +234,21 @@ void Pool::deallocate_from(void* p, std::size_t size, const void* caller) noexce
     detail::field_deallocate(p, s, this, name_.c_str(), caller);
     --live_;
     return;
+  }
+  if (hardened_) {  // observe mode: a bad free is reported and dropped, the pool is untouched
+    std::size_t slot = 0;
+    Violation why{};
+    if (!slot_of(p, &slot, &why)) {
+      detail::hardening_violate(why, p, name_.c_str());
+      return;
+    }
+    std::uint64_t& word = live_bits_[slot / 64];
+    const std::uint64_t bit = std::uint64_t{1} << (slot % 64);
+    if ((word & bit) == 0) {
+      detail::hardening_violate(Violation::kDoubleFree, p, name_.c_str());
+      return;
+    }
+    word &= ~bit;
   }
 #if POOLGUARD_CHECKED
   detail::Registry& reg = detail::Registry::instance();
@@ -235,11 +282,28 @@ bool Pool::owns(const void* p) const noexcept {
   if (detail::field_owns(p)) {
     return detail::field_owner(p) == this;
   }
+  std::size_t slot = 0;
+  Violation why{};
+  return slot_of(p, &slot, &why);
+}
+
+// The chunk whose [begin, end) holds p (binary search), then the slot inside it.
+bool Pool::slot_of(const void* p, std::size_t* slot, Violation* why) const noexcept {
   const auto a = reinterpret_cast<std::uintptr_t>(p);
-  return std::any_of(chunks_.begin(), chunks_.end(), [&](const Chunk& c) {
-    const auto base = reinterpret_cast<std::uintptr_t>(c.base);
-    return a >= base + redzone_ && a < base + c.bytes && (a - base - redzone_) % stride_ == 0;
-  });
+  const auto it = std::upper_bound(sorted_chunks_.begin(), sorted_chunks_.end(), a,
+                                   [](std::uintptr_t v, const ChunkRef& c) { return v < c.begin; });
+  if (it == sorted_chunks_.begin() || a >= std::prev(it)->end) {
+    *why = Violation::kNotOwned;
+    return false;
+  }
+  const ChunkRef& c = *std::prev(it);
+  const std::size_t off = a - c.begin;
+  if (off < redzone_ || (off - redzone_) % stride_ != 0) {  // not at the start of a slot
+    *why = Violation::kInteriorPointer;
+    return false;
+  }
+  *slot = std::size_t{c.ordinal} * blocks_per_chunk_ + (off - redzone_) / stride_;
+  return true;
 }
 
 std::size_t Pool::block_size() const noexcept { return block_size_; }
@@ -284,7 +348,9 @@ void Pool::release_all() noexcept {
     upstream_->deallocate_chunk(c.base, c.bytes, detail::kChunkAlign);
   }
   chunks_.clear();
+  sorted_chunks_.clear();
   free_.clear();
+  live_bits_.clear();
   live_ = 0;
 }
 
