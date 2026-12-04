@@ -128,6 +128,41 @@ TEST(Field, UnderflowKills) {
       ::testing::KilledBySignal(SIGSEGV), "heap-buffer-underflow.*1 bytes before a 48-byte block");
 }
 
+TEST(Field, DoubleFreeDies) {
+  FIELD_ONLY();
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(orders(1));
+        void* p = pool.allocate(48);
+        pool.deallocate(p, 48);
+        pool.deallocate(p, 48);
+      },
+      "poolguard field: double free");
+}
+
+TEST(Field, SizeMismatchDies) {
+  FIELD_ONLY();
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(orders(1));
+        void* p = pool.allocate(48);
+        pool.deallocate(p, 40);
+      },
+      "poolguard field: size mismatch");
+}
+
+TEST(Field, WrongPoolDies) {
+  FIELD_ONLY();
+  EXPECT_DEATH(
+      {
+        pg::Pool a(orders(1, "a"));
+        pg::Pool b(orders(1, "b"));
+        void* p = a.allocate(48);
+        b.deallocate(p, 48);
+      },
+      "freed through pool 'b' but allocated from pool 'a'");
+}
+
 int main(int argc, char** argv) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");  // before Init: the command line may override it
   ::testing::InitGoogleTest(&argc, argv);
