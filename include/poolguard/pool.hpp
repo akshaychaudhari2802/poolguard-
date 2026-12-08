@@ -104,6 +104,7 @@ class Pool {
   struct SiteTags {
     std::int32_t alloc_site, free_site;  // detail::encode_site tags; kUnknownSite until recorded
   };
+  static_assert(sizeof(SiteTags) == 8, "track_sites costs 8 bytes per block");
   std::uintptr_t site_base_ = 0;  // the first call site the pool saw; tags are relative to it
   std::vector<SiteTags> sites_;   // one per slot; grown inside add_chunk's try block
 #if POOLGUARD_CHECKED
