@@ -6,26 +6,24 @@ Pools hide memory bugs: they take one big chunk from `malloc` and hand out piece
 ASan only sees "memory inside a live block" when code keeps using a piece after giving it back.
 poolguard's pools tell ASan exactly which bytes are in use and add a report naming **which pool,
 which block, where it was allocated and where it was freed**. In release builds the checks are not
-compiled at all — except two release-build modes: **hardened mode**, which catches every double
-free, foreign free and interior free with one line and a trap, and **field mode**, a sampled
-guard-page detector (the GWP-ASan idea, moved inside the pool) that catches use-after-free in
-production binaries.
+compiled at all — except two release-build modes: **hardened mode**, which checks every free for
+a double, foreign or interior free and stops with one line and a trap, and **field mode**, a
+sampled guard-page detector (the GWP-ASan idea, moved inside the pool) that catches use-after-free
+in production binaries.
 
 | Mode | Where it runs | What it catches | Cost |
 |---|---|---|---|
 | Checked (+ ASan) | tests and CI | everything, with call stacks | big (testing only) |
-| Hardened | release builds | double free, foreign free, interior free — every time | a few ns per allocate/free |
+| Hardened | release builds | double free, foreign free, interior free — checked on every free | a few ns per allocate/free |
 | Field | production, sampled | use-after-free and overflow on about 1 in N blocks | ~0 when nothing is sampled |
 
 Every project re-solves this by hand for its own pool:
-[Bitcoin Core](https://github.com/bitcoin/bitcoin/pull/31166) (2025, manual poisoning of its pool
-resource),
+[Bitcoin Core](https://github.com/bitcoin/bitcoin/pull/32581) (a 2025 pull request adding manual
+ASan poisoning to its pool resource),
 [Apache Qpid Dispatch](https://github.com/apache/qpid-dispatch/blob/main/src/alloc_pool.c)
-(ASan poisoning in its C allocation pool),
+(ASan poisoning in its C allocation pool) and
 [Mozilla SpiderMonkey](https://searchfox.org/mozilla-central/source/js/src/ds/LifoAlloc.h)
-(`LifoAlloc` poisons with `MOZ_MAKE_MEM_NOACCESS`) and
-[WebKit](https://github.com/WebKit/WebKit/blob/main/Source/WTF/wtf/Bag.h) (ASan annotations
-across its allocators). poolguard solves it once.
+(`LifoAlloc` poisons with `MOZ_MAKE_MEM_NOACCESS`). poolguard solves it once.
 
 ## Quick start
 
@@ -155,7 +153,7 @@ Pools and Slab size classes only (not Arena, not Slab large blocks). Never in re
 Build with `-fno-optimize-sibling-calls -fno-omit-frame-pointer` for complete stacks: tail calls
 remove the caller's frame from a backtrace.
 
-## Hardened release mode: bad frees stop the program, every time
+## Hardened release mode: every free is checked
 
 A double free in a pool is quietly catastrophic: the block goes onto the free stack twice, so the
 next two allocations return the same memory — one block, two owners — and the crash shows up days
@@ -217,6 +215,11 @@ a one-chunk pool's lookup is O(1). Checked builds ignore the flag: they already 
 with call stacks. Same idea as libc++'s production `fast` hardening mode (`valid-deallocation`)
 and C++26 standard library hardening (P3471), applied to a custom pool.
 
+Limits: one bit per block cannot tell owners apart, so a free through a stale pointer *after the
+block has been handed out again* looks like a valid free and is accepted. A `Slab` free whose size
+is above 1,024 bytes takes the large path straight to upstream without a check, so a pooled block
+freed with such a size is not caught.
+
 ## Benchmarks
 
 Nanoseconds per operation (median CPU time of 5 repetitions ÷ 2000: each iteration allocates
@@ -250,10 +253,10 @@ mode enabled for the whole run. Intel Xeon, 4 vCPUs @ 2.1 GHz (a Firecracker clo
 * poolguard's release `Pool` is 2–4× faster than `malloc` and 3–4× faster than
   `std::pmr::unsynchronized_pool_resource`; `Slab` is 2.9× faster than the standard pool resource
   on mixed sizes; a `std::list` on a `Pool` is 1.9× faster than on the heap.
-* **Hardened mode costs +3.3 to +4.7 ns per operation** (2.2–2.6× `BM_Pool`): a binary search
-  and a bitmap read-modify-write on every allocate and free. That is the price of catching every
-  double, foreign and interior free; it is still faster than `malloc` at 256 B and about 2× faster
-  than `std::pmr::unsynchronized_pool_resource`. `BM_Pool` keeps `hardened = false`. Two
+* **Hardened mode costs +3.3 to +4.7 ns per operation** (2.1–2.6× `BM_Pool`): a binary search
+  and a bitmap read-modify-write on every allocate and free. That is the price of checking every
+  free for a double, foreign or interior free; it is still faster than `malloc` at 256 B and
+  1.5–2.0× faster than `std::pmr::unsynchronized_pool_resource`. `BM_Pool` keeps `hardened = false`. Two
   optimisations (Lemire fastmod for the stride division, a one-chunk fast path) were measured and
   did not help, so they were not kept (`docs/DESIGN_LOG.md`, M10).
 * **The spec's "within 5% of a minimal hand-written pool" target is not met:** `BM_Pool` is

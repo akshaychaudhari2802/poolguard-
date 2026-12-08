@@ -114,7 +114,7 @@ stays `noexcept` and allocation-free, and real-time pools keep their no-heap gua
 handler reuses field mode's async-signal-safe text helpers (moved to `src/guard/sigsafe_text.hpp`)
 and traps with `__builtin_trap()`. The whole existing suite passes in the `hardened` preset (111
 tests), so there are no false positives; disabling the check makes 5 of the 6 spec tests fail.
-Cost in the end-to-end verification run: +3.3 to +4.7 ns per operation over the unhardened pool (2.2–2.6×
+Cost in the end-to-end verification run: +3.3 to +4.7 ns per operation over the unhardened pool (2.1–2.6×
 `BM_Pool`). Two optimisations were tried and dropped because the benchmark did not move: Lemire's
 fastmod instead of `%`/`/` by the stride (division is not the bottleneck), and a one-chunk fast
 path skipping the binary search. The likely cost is the read-modify-write chain on the bitmap
