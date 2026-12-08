@@ -26,12 +26,17 @@ the blocks like the live bitmap. A tag is the signed distance of a call site fro
 the first call site the pool saw; `INT32_MIN` means unknown. If |site − base| > 2³¹ − 1 (code in
 another shared object far away), the tag is unknown. x86-64's default code model already assumes
 one binary spans less than 2 GiB.
-* allocate, after the live bit is set: `sites_[slot].alloc = tag(caller)`.
+* allocate, before the live bit is set: `sites_[slot].alloc = tag(caller)`.
 * valid free, after the bit is cleared: `sites_[slot].free = tag(caller)`.
 * bad free: a cold helper fills the three fields from `sites_[slot]` and `caller`, then the handler
   runs and the pool traps (enforce) or drops the free (observe). After the existing line, the
   default handler prints one frame per site with `backtrace_symbols_fd` (no `malloc`), in the same
   format as field mode.
+* Hot path (found while measuring, M13.5): `caller` must never live across a call, or the
+  compiler keeps it in a callee-saved register and saves it on every allocation. So
+  `allocate_from` handles only the common case and tail-calls a `noinline` `allocate_slow` for a
+  sampled block or an empty free list. Recording the site before the bitmap update ends `caller`'s
+  life before the variable shift, which needs `%cl` on x86-64.
 
 **Invariants.** (1) Tracking on: `sites_.size() >= capacity_blocks()`; `sites_` grows only inside
 `add_chunk`'s `try` block, next to the bitmap. (2) A free slot's `free` tag is the free that
@@ -65,8 +70,8 @@ instructions per operation of every existing Pool benchmark within 3% of `main`.
 
 **Size budget** (library lines, cloc; limit 281). `hardening.hpp` 5 · `pool.hpp` 10 ·
 `slab.hpp`+`slab.cpp` 2 · `src/guard/sites.hpp` (new) 25 · `pool.cpp` 35 · `hardening.cpp` 25 →
-about 100.
+about 100. Actual: +116 (`cloc include src`: 2,818 code lines on `main`, 2,934 after M13).
 
-**Out of scope.** Full stacks in release (a `backtrace()` costs about a microsecond, DESIGN_LOG
+**Out of scope.** Full stacks in release (two `backtrace()` calls cost about 1.3 µs, DESIGN_LOG
 M12). Catching a stale free after the block was reused (needs delayed reuse). Symbolising beyond
 `backtrace_symbols_fd` (link with `-rdynamic`, or run `addr2line` on the address). Arena.
