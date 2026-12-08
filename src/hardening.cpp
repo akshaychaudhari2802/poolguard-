@@ -71,9 +71,8 @@ std::uint64_t hardening_violations() noexcept {
 
 namespace detail {
 
-void hardening_violate(Violation kind, const void* ptr, const char* pool_name) noexcept {
+void hardening_violate(const ViolationInfo& info) noexcept {
   g_violations.fetch_add(1, std::memory_order_relaxed);
-  const ViolationInfo info{kind, ptr, pool_name};
   g_handler.load(std::memory_order_acquire)(info);
   if (g_mode.load(std::memory_order_relaxed) == HardeningMode::kEnforce) {
     trap();

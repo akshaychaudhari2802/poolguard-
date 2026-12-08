@@ -33,6 +33,7 @@ Slab::Slab(const SlabOptions& options)
     po.redzone = options.redzone;
     po.sample_every = options.sample_every;
     po.hardened = options.hardened;
+    po.track_sites = options.track_sites;
     const std::string n = name_ + "/" + std::to_string(size);
     po.name = n.c_str();  // Pool copies it
     pools_.push_back(std::make_unique<Pool>(po));

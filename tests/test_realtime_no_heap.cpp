@@ -94,3 +94,20 @@ TEST(RealtimeNoHeap, LoopHardened) {
   }
   EXPECT_EQ(g_news.load(), after_construction);
 }
+
+// So does call-site tracking: its tag table is sized in the constructor too.
+TEST(RealtimeNoHeap, LoopHardenedSites) {
+  alignas(64) static unsigned char buffer[1 << 20];
+  pg::BufferUpstream up(buffer, sizeof buffer);
+  pg::PoolOptions o = pg::realtime_pool_options(64, 4096, up);
+  o.hardened = true;
+  o.track_sites = true;
+  pg::Pool pool(o);
+  const std::size_t after_construction = g_news.load();
+  for (int i = 0; i < 100000; ++i) {
+    void* p = pool.allocate(64);
+    static_cast<volatile unsigned char*>(p)[0] = 1;
+    pool.deallocate(p, 64);
+  }
+  EXPECT_EQ(g_news.load(), after_construction);
+}

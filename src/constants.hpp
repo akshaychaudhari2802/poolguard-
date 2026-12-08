@@ -5,6 +5,13 @@
 #include <poolguard/detail/math.hpp>
 #include <stdexcept>
 
+// Keeps an optional path out of its caller, so the caller's common path keeps its registers.
+#if defined(__GNUC__) || defined(__clang__)
+#define POOLGUARD_NOINLINE __attribute__((noinline))
+#else
+#define POOLGUARD_NOINLINE
+#endif
+
 namespace poolguard::detail {
 
 // The alignment requested from upstream for every chunk.

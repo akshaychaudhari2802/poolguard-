@@ -25,6 +25,9 @@ struct PoolOptions {
   // Hardened mode (M10): catch double, foreign and interior frees on every call. Fast builds only
   // (checked builds already check everything). Default from CMake -DPOOLGUARD_HARDENED=ON.
   bool hardened = POOLGUARD_HARDENED_DEFAULT != 0;
+  // Call-site provenance (M13), hardened pools only: remember where each block was last allocated
+  // and freed (8 bytes per block) and name those sites in violation reports.
+  bool track_sites = false;
 };
 
 class Pool {
@@ -61,8 +64,17 @@ class Pool {
   void deallocate_from(void* p, std::size_t size, const void* caller) noexcept;
   bool add_chunk() noexcept;
   // Private helper: the slot index of user pointer p, or false with *why = kNotOwned /
-  // kInteriorPointer. Binary search over sorted_chunks_.
-  bool slot_of(const void* p, std::size_t* slot, Violation* why) const noexcept;
+  // kInteriorPointer. Binary search over sorted_chunks_. Inline (hardened hot path); defined in
+  // pool.cpp, its only caller.
+  inline bool slot_of(const void* p, std::size_t* slot, Violation* why) const noexcept;
+  // Private helpers (M10, M13): hardened bookkeeping, out of line. hardened_free returns false
+  // for a bad free, after reporting it.
+  void hardened_allocate(const void* p, const void* caller) noexcept;
+  bool hardened_free(const void* p, const void* caller) noexcept;
+  // Private helpers (M13): the 32-bit tag of a call site, and the report of a bad free.
+  std::int32_t site_tag(const void* caller) noexcept;
+  void report_violation(Violation why, const void* p, std::size_t slot,
+                        const void* caller) const noexcept;
   void release_all() noexcept;      // private helper: returns every chunk to upstream
   std::size_t next_gap() noexcept;  // private helper: field-mode sampling gap
   std::size_t block_size_;
@@ -85,8 +97,15 @@ class Pool {
     std::uint32_t ordinal;
   };
   bool hardened_ = false;                 // forced to false in checked builds
+  bool track_sites_ = false;              // M13: hardened_ && PoolOptions::track_sites
   std::vector<ChunkRef> sorted_chunks_;   // sorted by begin; grown inside add_chunk's try block
   std::vector<std::uint64_t> live_bits_;  // hardened only: 1 bit per slot, 1 = handed out
+  // Call-site provenance (M13), track_sites_ only: where each slot was last allocated and freed.
+  struct SiteTags {
+    std::int32_t alloc_site, free_site;  // detail::encode_site tags; kUnknownSite until recorded
+  };
+  std::uintptr_t site_base_ = 0;  // the first call site the pool saw; tags are relative to it
+  std::vector<SiteTags> sites_;   // one per slot; grown inside add_chunk's try block
 #if POOLGUARD_CHECKED
   std::uint32_t owner_id_ = 0;
   detail::Quarantine quarantine_;

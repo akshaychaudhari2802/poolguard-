@@ -14,6 +14,11 @@ struct ViolationInfo {
   Violation kind;
   const void* ptr;
   const char* pool_name;
+  // Call sites (M13): return addresses into the callers of allocate/deallocate. Set only when the
+  // pool was built with track_sites = true; nullptr otherwise or when a site is not known.
+  const void* alloc_site = nullptr;       // the block's last allocate (double and interior frees)
+  const void* first_free_site = nullptr;  // the free before this one (double frees)
+  const void* freed_at = nullptr;         // this bad free
 };
 
 // Must not throw. Called while the pool is in a consistent state; it may log, count or trap.
@@ -26,7 +31,7 @@ std::uint64_t hardening_violations() noexcept;  // how many so far (useful in ob
 
 namespace detail {
 // Counts the violation, calls the handler, and traps when the mode is kEnforce.
-void hardening_violate(Violation kind, const void* ptr, const char* pool_name) noexcept;
+void hardening_violate(const ViolationInfo& info) noexcept;
 }  // namespace detail
 
 }  // namespace poolguard
