@@ -2,6 +2,81 @@
 
 Fast C++17 memory pools that AddressSanitizer can still see inside.
 
+**A double free inside a pool, in a release build, now names the call that allocated the block and
+the call that freed it first.** glibc, Scudo, GWP-ASan, ASan and Valgrind report this bug for a
+`malloc`ed block, but none of them reports it for a block from a minimal hand-written pool. Cost:
+0.3 to 1.3 ns more per allocate or free, and 8 bytes per block.
+
+The same release binary and the same bug (an order is cancelled, then its expiry timer frees it
+again), without and with `track_sites`:
+
+```
+$ scripts/demo_provenance.sh
+=== provenance_demo before
+track_sites: off
+order 42 at 0x565337fd9c80
+cancelled order 42
+poolguard hardened: double free of 0x565337fd9c80 in pool 'orders'
+(exit status 132 = 128 + the trap signal: SIGILL on x86-64, SIGTRAP on ARM64)
+
+=== provenance_demo after
+track_sites: on
+order 42 at 0x56066f51a480
+cancelled order 42
+poolguard hardened: double free of 0x56066f51a480 in pool 'orders'
+  allocated at:
+    #0 build/release/examples/provenance_demo(make_order(poolguard::Pool&, long)+0x17)[0x56064d986197]
+  first freed at:
+    #0 build/release/examples/provenance_demo(cancel_order(poolguard::Pool&, Order*)+0x17)[0x56064d9861c7]
+  freed again at:
+    #0 build/release/examples/provenance_demo(expire_order(poolguard::Pool&, Order*)+0x17)[0x56064d9861e7]
+(exit status 132 = 128 + the trap signal: SIGILL on x86-64, SIGTRAP on ARM64)
+```
+
+| The same double free ([`scripts/external_check.sh`](scripts/external_check.sh)) | Block from `malloc` | Block from a minimal pool ([`naive_pool.hpp`](tests/zoo/naive_pool.hpp)) |
+|---|---|---|
+| glibc 2.39, Scudo (LLVM 18) | reported, no call sites | not reported; the next two allocations return the same block |
+| GWP-ASan (sample rate 1), ASan, Valgrind 3.22 | reported with allocation and free stacks | not reported; same |
+| poolguard, `hardened = true` | — | stops at the second free, one line |
+| poolguard, `hardened = true`, `track_sites = true` | — | stops; names the allocation, first free and second free |
+
+| Release, GCC 13.3 `-O3`, 64-byte blocks | ns per allocate or free | instructions per op | Memory |
+|---|---:|---:|---|
+| `BM_PoolHardened` | 4.93 | 91.5 | 1 bit per block |
+| `BM_PoolHardenedSites` (`track_sites = true`) | 5.75 | 107.0 | + 8 bytes per block |
+
+ns: median of 5 repetitions of `bench_alloc` in `scripts/verify.sh`
+([`docs/VERIFICATION_REPORT.md`](docs/VERIFICATION_REPORT.md)), on a shared 4-vCPU cloud VM
+(Intel Xeon @ 2.1 GHz). Across 32, 64 and 256-byte blocks, `track_sites` added +0.30 to +0.82 ns
+in that run and +0.71 to +1.30 ns in the previous full run of the same code (2.3 GHz): wall-clock
+time on a shared VM is noisy. Instructions: Cachegrind, deterministic. Method and the before/after
+comparison with `main`: [`docs/DESIGN_LOG.md`](docs/DESIGN_LOG.md) (M13).
+
+```
+ allocate()    pop a free block; slot = binary search over chunks
+               sites[slot].alloc = tag(caller); set the slot's live bit
+ deallocate(p) slot = binary search over chunks; is the live bit set?
+               yes: clear it; sites[slot].free = tag(caller)
+               no:  double free -> report the pool and address, then
+                      sites[slot].alloc  "allocated at"
+                      sites[slot].free   "first freed at"
+                      caller             "freed again at"
+                    and trap (enforce) or drop the free (observe)
+
+ caller = the return address of allocate/deallocate (no stack unwinding)
+ tag    = its signed 32-bit distance from the pool's first call site:
+          two tags = 8 bytes per block, kept outside the blocks, so a stray
+          write into a freed block cannot erase them
+```
+
+Limits: one frame per site (the direct caller), not a stack; a function whose last action is the
+call to `deallocate` (a tail call) is reported as the function that called it. The sites describe
+the block's latest lifetime: a stale free *after* the block was handed out again is still accepted.
+A call site more than 2 GiB from the pool's first one (in another shared library) prints as
+`(no stack available)`. Function names need `-rdynamic` (or `addr2line` on the printed address).
+Hardened pools only; every `Pool` object grows by 32 bytes even with tracking off. Design:
+[`docs/PROVENANCE.md`](docs/PROVENANCE.md).
+
 Pools hide memory bugs: they take one big chunk from `malloc` and hand out pieces themselves, so
 ASan only sees "memory inside a live block" when code keeps using a piece after giving it back.
 poolguard's pools tell ASan exactly which bytes are in use and add a report naming **which pool,
@@ -14,7 +89,7 @@ in production binaries.
 | Mode | Where it runs | What it catches | Cost |
 |---|---|---|---|
 | Checked (+ ASan) | tests and CI | everything, with call stacks | big (testing only) |
-| Hardened | release builds | double free, foreign free, interior free — checked on every free | a few ns per allocate/free |
+| Hardened | release builds | double free, foreign free, interior free — checked on every free; with `track_sites`, the report names the allocation and first-free call sites | a few ns per allocate/free |
 | Field | production, sampled | use-after-free and overflow on about 1 in N blocks | ~0 when nothing is sampled |
 
 Every project re-solves this by hand for its own pool:
@@ -164,6 +239,7 @@ in-block marker such as glibc tcache's), and checks every free in O(log chunks):
 ```cpp
 poolguard::PoolOptions opts;
 opts.hardened = true;     // or build with -DPOOLGUARD_HARDENED=ON to make it the default
+opts.track_sites = true;  // optional: name the allocation and first-free sites (8 bytes per block)
 ```
 
 `examples/hardened_demo.cpp`, **release build**:
