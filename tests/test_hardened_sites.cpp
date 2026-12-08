@@ -287,7 +287,8 @@ TEST(HardenedSites, DefaultReportNamesTheSites) {
       "does not own \\(wrong pool or wrong size\\?\\)\n  freed at:\n    #0 [^\n]*cancel_order");
 }
 
-// Without track_sites the message stays one line.
+// Without track_sites the message stays one line: what follows it is not an indented site line
+// (nothing natively; qemu-user's own note about the trap under the ARM64 emulator).
 TEST(HardenedSites, DefaultReportWithoutTrackingIsOneLine) {
   PG_ONLY_FAST();
   EXPECT_DEATH(
@@ -297,5 +298,5 @@ TEST(HardenedSites, DefaultReportWithoutTrackingIsOneLine) {
         h::cancel_order(pool, p);
         h::expire_order(pool, p);
       },
-      "double free of 0x[0-9a-f]+ in pool 'orders'\n$");
+      "double free of 0x[0-9a-f]+ in pool 'orders'\n([^ ]|$)");
 }
