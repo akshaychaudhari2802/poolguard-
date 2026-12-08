@@ -11,9 +11,9 @@ enum class HardeningMode : std::uint8_t { kEnforce, kObserve };
 enum class Violation : std::uint8_t { kDoubleFree, kNotOwned, kInteriorPointer };
 
 struct ViolationInfo {
-  Violation kind;
-  const void* ptr;
-  const char* pool_name;
+  Violation kind{};
+  const void* ptr = nullptr;
+  const char* pool_name = nullptr;
   // Call sites (M13): return addresses into the callers of allocate/deallocate. Set only when the
   // pool was built with track_sites = true; nullptr otherwise or when a site is not known.
   const void* alloc_site = nullptr;       // the block's last allocate (double and interior frees)

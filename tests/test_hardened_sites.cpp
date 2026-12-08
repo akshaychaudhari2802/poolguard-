@@ -79,7 +79,9 @@ class Observe {
 
 // A site up to 2^31 - 1 bytes from the base, on either side, survives the 32-bit round trip.
 TEST(SiteTags, RoundTrip) {
-  if (sizeof(std::uintptr_t) < 8) GTEST_SKIP() << "64-bit addresses";
+  if (sizeof(std::uintptr_t) < 8) {
+    GTEST_SKIP() << "64-bit addresses";
+  }
   for (const std::uintptr_t site : {kBase, kBase + 1, kBase - 1, kBase + kMax, kBase - kMax}) {
     EXPECT_NE(pg::detail::encode_site(site, kBase), kUnknown);
     EXPECT_EQ(round_trip(site, kBase), site);
@@ -88,7 +90,9 @@ TEST(SiteTags, RoundTrip) {
 
 // One byte farther does not fit (INT32_MIN is reserved for "unknown"); unknown decodes to 0.
 TEST(SiteTags, OutOfRangeIsUnknown) {
-  if (sizeof(std::uintptr_t) < 8) GTEST_SKIP() << "64-bit addresses";
+  if (sizeof(std::uintptr_t) < 8) {
+    GTEST_SKIP() << "64-bit addresses";
+  }
   const auto shared_library = static_cast<std::uintptr_t>(0x7f12'3456'0000ULL);
   for (const std::uintptr_t site :
        {kBase + kMax + 1, kBase + kMax + 2, kBase - kMax - 1, kBase - kMax - 2, kBase + 2 * kMax,
