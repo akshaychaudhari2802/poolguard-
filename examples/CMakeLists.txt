@@ -11,10 +11,13 @@ poolguard_exe_options(hardened_demo)
 
 add_executable(field_demo field_demo.cpp)
 poolguard_exe_options(field_demo)
+add_executable(provenance_demo provenance_demo.cpp)
+poolguard_exe_options(provenance_demo)
 # Tail calls remove the caller's frame from every backtrace (cancel_order ends by calling
 # deallocate). Keeping sibling calls as real calls is the usual advice for readable crash stacks.
 if(NOT MSVC)
   target_compile_options(field_demo PRIVATE -fno-optimize-sibling-calls -fno-omit-frame-pointer)
+  target_compile_options(provenance_demo PRIVATE -fno-optimize-sibling-calls)
 endif()
 
 if(POOLGUARD_BUILD_TESTS)
@@ -30,6 +33,17 @@ if(POOLGUARD_BUILD_TESTS)
       COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:hardened_demo> -DPG_ARGS=on
         "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
         "-DPG_REGEX=freed a\n.*poolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
+    # Call-site provenance (M13): the same one line without track_sites; with it, the three sites.
+    add_test(NAME provenance_demo.before
+      COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:provenance_demo> -DPG_ARGS=before
+        "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
+        "-DPG_REGEX=cancelled order 42\npoolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'\n$"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
+    add_test(NAME provenance_demo.after
+      COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:provenance_demo> -DPG_ARGS=after
+        "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
+        "-DPG_REGEX=in pool 'orders'\n  allocated at:\n[^\n]*make_order[^\n]*\n  first freed at:\n[^\n]*cancel_order[^\n]*\n  freed again at:\n[^\n]*expire_order"
         -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
   endif()
   if(_pg_field AND NOT _pg_asan)

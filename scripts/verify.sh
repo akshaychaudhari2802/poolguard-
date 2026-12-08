@@ -144,6 +144,10 @@ demo demo-field-off exit0 'WRONG: silent corruption' "$REL/examples/field_demo" 
 demo demo-field-on signal 'use-after-free at 0x[0-9a-f]+.*pool .orders.' "$REL/examples/field_demo" 1
 demo demo-hardened-off exit0 'one block, two owners' "$REL/examples/hardened_demo" off
 demo demo-hardened-on signal "poolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'" "$REL/examples/hardened_demo" on
+demo demo-provenance-before signal "in pool 'orders' *\$" "$REL/examples/provenance_demo" before
+demo demo-provenance-after signal \
+  "allocated at: .*make_order.* first freed at: .*cancel_order.* freed again at: .*expire_order" \
+  "$REL/examples/provenance_demo" after
 
 # The bug zoo outside gtest: ASan's report followed by poolguard's provenance lines.
 if [ -f "$ASAN/libpoolguard.a" ]; then
