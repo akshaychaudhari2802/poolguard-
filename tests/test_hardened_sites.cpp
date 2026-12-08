@@ -251,3 +251,47 @@ TEST(HardenedSites, ManyChunks) {
   }
   EXPECT_EQ(g_reports, 2);
 }
+
+// The built-in message (enforce mode): the usual line, then one frame per site.
+TEST(HardenedSites, DefaultReportNamesTheSites) {
+  PG_ONLY_FAST();
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(tracked_orders());
+        void* p = h::make_order(pool);
+        h::cancel_order(pool, p);
+        h::expire_order(pool, p);
+      },
+      "poolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'\n"
+      "  allocated at:\n    #0 [^\n]*make_order[^\n]*\n"
+      "  first freed at:\n    #0 [^\n]*cancel_order[^\n]*\n"
+      "  freed again at:\n    #0 [^\n]*expire_order");
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(tracked_orders());
+        h::free_inside(pool, h::make_order(pool));
+      },
+      "points inside a block of pool 'orders'\n"
+      "  allocated at:\n    #0 [^\n]*make_order[^\n]*\n"
+      "  freed at:\n    #0 [^\n]*free_inside");
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(tracked_orders());
+        int local = 0;
+        h::cancel_order(pool, &local);
+      },
+      "does not own \\(wrong pool or wrong size\\?\\)\n  freed at:\n    #0 [^\n]*cancel_order");
+}
+
+// Without track_sites the message stays one line.
+TEST(HardenedSites, DefaultReportWithoutTrackingIsOneLine) {
+  PG_ONLY_FAST();
+  EXPECT_DEATH(
+      {
+        pg::Pool pool(tracked_orders(false));
+        void* p = h::make_order(pool);
+        h::cancel_order(pool, p);
+        h::expire_order(pool, p);
+      },
+      "double free of 0x[0-9a-f]+ in pool 'orders'\n$");
+}
