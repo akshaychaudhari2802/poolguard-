@@ -146,3 +146,17 @@ README. Found while verifying:
 * Field-mode cost model: one sampled allocate+free ≈ 3.2 µs (2× `mprotect` ≈ 1.0 µs, 2×
   `backtrace` ≈ 1.3 µs) → +0.65 ns/allocation at 1 in 5,000, so the 10% rule needs ~1 in 10,000
   on this machine. Stretch idea if it matters: capture the free stack lazily or cheaper unwinding.
+
+## M13 — Call-site provenance for hardened mode
+Design note: [`PROVENANCE.md`](PROVENANCE.md). With opt-in `track_sites`, a hardened pool
+remembers where each block was last allocated and last freed: two 32-bit call-site tags per
+block (8 bytes), kept outside the blocks like the bitmap. A bad free's report then names those
+sites. Two choices:
+* **32-bit tags, not two raw pointers:** half the memory (8 instead of 16 bytes per block). A call
+  site more than 2 GiB from the base (in another shared object) reads as "unknown".
+* **The base is the first call site the pool sees, not an address inside poolguard:** with
+  poolguard built as a shared library, every user call site would be more than 2 GiB from the
+  library, so all of them would read as unknown.
+
+Baseline on `main` before any code (Cachegrind, instructions per operation): BM_Pool/64 46.5,
+BM_PoolHardened/64 114.5, BM_Slab 94.7. Results after the change: TODO.
