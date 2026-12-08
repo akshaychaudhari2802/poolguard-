@@ -176,7 +176,9 @@ operations). Every Pool benchmark must stay within 3% of `main`, on GCC 13.3 and
 
 Across all 11 benchmarks in the list: GCC −11% to −20% (0% for `BM_NaivePool`, which does not use
 the library), Clang 0% to +2.34%. Turning `track_sites` on costs 15.5 (GCC) and 12.0 (Clang)
-instructions per operation.
+instructions per operation. Re-measured on the final code (the `bench_alloc` binaries of the
+M13.11 verify run): every count above is unchanged except the sampled one, `BM_PoolSampled/64`,
+at 46.6 (−12.9%) on GCC and 58.1 (+1.6%) on Clang.
 
 Wall-clock, from the two last full `scripts/verify.sh` runs (GCC, median of 5, 32 / 64 / 256-byte
 blocks; same library and benchmark code): `track_sites` adds +0.75 / +0.82 / +0.30 ns per operation
