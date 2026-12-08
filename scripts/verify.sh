@@ -213,16 +213,18 @@ d = json.load(open(sys.argv[1]))
 med = {b['run_name']: b['cpu_time'] / 2000 for b in d['benchmarks'] if b.get('aggregate_name') == 'median'}
 print(f"Release, GCC, median of 5, ns per operation; {d['context']['num_cpus']} CPUs @ {d['context']['mhz_per_cpu']} MHz, {d['context']['date']}\n")
 print("| Benchmark | 32 B | 64 B | 256 B |\n|---|---:|---:|---:|")
-for n in ['BM_Malloc', 'BM_NewDelete', 'BM_NaivePool', 'BM_Pool', 'BM_PoolHardened', 'BM_PoolSampled',
-          'BM_PoolViaPmr', 'BM_PmrUnsyncPool', 'BM_Arena', 'BM_PmrMonotonic']:
+for n in ['BM_Malloc', 'BM_NewDelete', 'BM_NaivePool', 'BM_Pool', 'BM_PoolHardened', 'BM_PoolHardenedSites',
+          'BM_PoolSampled', 'BM_PoolViaPmr', 'BM_PmrUnsyncPool', 'BM_Arena', 'BM_PmrMonotonic']:
     print(f"| `{n}` | " + " | ".join(f"{med[f'{n}/{s}']:.2f}" for s in (32, 64, 256)) + " |")
 for n in ['BM_Slab', 'BM_PmrUnsyncPoolMixed', 'BM_ListStd', 'BM_ListPool']:
     print(f"| `{n}` | {med[n]:.2f} | | |")
 print()
 for s in (32, 64, 256):
-    p, nv, h, fs = (med[f'{k}/{s}'] for k in ('BM_Pool', 'BM_NaivePool', 'BM_PoolHardened', 'BM_PoolSampled'))
+    p, nv, h, hs, fs = (med[f'{k}/{s}'] for k in ('BM_Pool', 'BM_NaivePool', 'BM_PoolHardened',
+                                                   'BM_PoolHardenedSites', 'BM_PoolSampled'))
     print(f"* {s} B: Pool/NaivePool = {p/nv:.2f}x (spec target <= 1.05x); "
-          f"PoolHardened - Pool = {h-p:+.2f} ns/op ({h/p:.2f}x); PoolSampled/Pool = {fs/p:.2f}x (spec target <= 1.10x)")
+          f"PoolHardened - Pool = {h-p:+.2f} ns/op ({h/p:.2f}x); "
+          f"PoolHardenedSites - PoolHardened = {hs-h:+.2f} ns/op; PoolSampled/Pool = {fs/p:.2f}x (spec target <= 1.10x)")
 EOF
     record PASS benchmark "ran; numbers in REPORT.md (performance targets are reported, not gated)"
   else

@@ -115,6 +115,17 @@ void BM_PoolHardened(benchmark::State& state) {  // same work as BM_Pool, harden
       [&](void* p, std::size_t) { pool.deallocate(p, n); });
 }
 
+void BM_PoolHardenedSites(benchmark::State& state) {  // BM_PoolHardened plus track_sites (M13)
+  const std::size_t n = arg_size(state);
+  pg::PoolOptions o = pool_opts(n);
+  o.hardened = true;
+  o.track_sites = true;
+  pg::Pool pool(o);
+  batch(
+      state, [&](std::size_t) { return pool.allocate(n); },
+      [&](void* p, std::size_t) { pool.deallocate(p, n); });
+}
+
 void BM_PoolSampled(benchmark::State& state) {  // field mode on, about 1 in 5000 guarded
   const std::size_t n = arg_size(state);
   pg::Pool pool(pool_opts(n, 5000));
@@ -207,6 +218,7 @@ BENCHMARK(BM_NewDelete)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_NaivePool)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_Pool)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolHardened)->Arg(32)->Arg(64)->Arg(256);
+BENCHMARK(BM_PoolHardenedSites)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolSampled)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolViaPmr)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PmrUnsyncPool)->Arg(32)->Arg(64)->Arg(256);
