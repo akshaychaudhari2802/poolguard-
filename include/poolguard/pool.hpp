@@ -67,10 +67,10 @@ class Pool {
   // kInteriorPointer. Binary search over sorted_chunks_. Inline (hardened hot path); defined in
   // pool.cpp, its only caller.
   inline bool slot_of(const void* p, std::size_t* slot, Violation* why) const noexcept;
-  // Private helpers (M10, M13): hardened bookkeeping, out of line. hardened_free returns false
-  // for a bad free, after reporting it.
-  void hardened_allocate(const void* p, const void* caller) noexcept;
-  bool hardened_free(const void* p, const void* caller) noexcept;
+  // Private helpers (M13): allocate_from's rare cases (a sampled block, an empty free list), out
+  // of line so its common case makes no call, and the tail both share: pop a block, record it.
+  void* allocate_slow(std::size_t s, const void* caller, bool sample) noexcept;
+  inline void* pop_block(std::size_t s, const void* caller) noexcept;
   // Private helpers (M13): the 32-bit tag of a call site, and the report of a bad free.
   std::int32_t site_tag(const void* caller) noexcept;
   void report_violation(Violation why, const void* p, std::size_t slot,

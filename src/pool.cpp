@@ -191,7 +191,8 @@ void Pool::deallocate(void* p, std::size_t size, std::size_t align) noexcept {
   deallocate_from(p, size, POOLGUARD_CALLER());
 }
 
-// The algorithm of try_allocate.
+// The algorithm of try_allocate. The common case calls nothing, so `caller` needs no saved
+// register; the rare cases continue in allocate_slow (a tail call).
 void* Pool::allocate_from(std::size_t size, std::size_t align, const void* caller) noexcept {
   if (align == 0 || !detail::is_pow2(align) || align > kMaxAlign) {
     return nullptr;
@@ -200,7 +201,16 @@ void* Pool::allocate_from(std::size_t size, std::size_t align, const void* calle
   if (s > block_size_) {
     return nullptr;
   }
-  if (sample_every_ != 0 && --sample_countdown_ == 0) {
+  const bool sample = sample_every_ != 0 && --sample_countdown_ == 0;
+  if (sample || free_.empty()) {
+    return allocate_slow(s, caller, sample);
+  }
+  return pop_block(s, caller);
+}
+
+POOLGUARD_NOINLINE void* Pool::allocate_slow(std::size_t s, const void* caller,
+                                             bool sample) noexcept {
+  if (sample) {
     sample_countdown_ = next_gap();
     if (void* g = detail::field_allocate(s, this, name_.c_str(), caller)) {
       ++live_;
@@ -218,11 +228,22 @@ void* Pool::allocate_from(std::size_t size, std::size_t align, const void* calle
       return nullptr;
     }
   }
+  return pop_block(s, caller);
+}
+
+void* Pool::pop_block(std::size_t s, const void* caller) noexcept {
   void* p = free_.back();
   free_.pop_back();
   ++live_;
   if (hardened_) {
-    hardened_allocate(p, caller);
+    std::size_t slot = 0;
+    Violation why{};
+    if (slot_of(p, &slot, &why)) {
+      if (track_sites_) {
+        sites_[slot].alloc_site = site_tag(caller);
+      }
+      live_bits_[slot / 64] |= std::uint64_t{1} << (slot % 64);
+    }
   }
 #if POOLGUARD_CHECKED
   detail::Registry::instance().on_alloc(owner_id_, p, s, (slot_user_ - s) + redzone_, caller);
@@ -245,8 +266,23 @@ void Pool::deallocate_from(void* p, std::size_t size, const void* caller) noexce
     --live_;
     return;
   }
-  if (hardened_ && !hardened_free(p, caller)) {
-    return;  // observe mode: a bad free is reported and dropped, the pool is untouched
+  if (hardened_) {  // observe mode: a bad free is reported and dropped, the pool is untouched
+    std::size_t slot = 0;
+    Violation why{};
+    if (!slot_of(p, &slot, &why)) {
+      report_violation(why, p, slot, caller);
+      return;
+    }
+    std::uint64_t& word = live_bits_[slot / 64];
+    const std::uint64_t bit = std::uint64_t{1} << (slot % 64);
+    if ((word & bit) == 0) {
+      report_violation(Violation::kDoubleFree, p, slot, caller);
+      return;
+    }
+    word &= ~bit;
+    if (track_sites_) {
+      sites_[slot].free_site = site_tag(caller);
+    }
   }
 #if POOLGUARD_CHECKED
   detail::Registry& reg = detail::Registry::instance();
@@ -272,39 +308,6 @@ void Pool::deallocate_from(void* p, std::size_t size, const void* caller) noexce
   }
 #endif
   free_.push_back(p);
-}
-
-// Hardened mode, once p has left the free stack: mark its slot handed out.
-POOLGUARD_NOINLINE void Pool::hardened_allocate(const void* p, const void* caller) noexcept {
-  std::size_t slot = 0;
-  Violation why{};
-  if (slot_of(p, &slot, &why)) {
-    live_bits_[slot / 64] |= std::uint64_t{1} << (slot % 64);
-    if (track_sites_) {
-      sites_[slot].alloc_site = site_tag(caller);
-    }
-  }
-}
-
-// Hardened mode: check a free, then clear the slot's bit.
-POOLGUARD_NOINLINE bool Pool::hardened_free(const void* p, const void* caller) noexcept {
-  std::size_t slot = 0;
-  Violation why{};
-  if (!slot_of(p, &slot, &why)) {
-    report_violation(why, p, slot, caller);
-    return false;
-  }
-  std::uint64_t& word = live_bits_[slot / 64];
-  const std::uint64_t bit = std::uint64_t{1} << (slot % 64);
-  if ((word & bit) == 0) {
-    report_violation(Violation::kDoubleFree, p, slot, caller);
-    return false;
-  }
-  word &= ~bit;
-  if (track_sites_) {
-    sites_[slot].free_site = site_tag(caller);
-  }
-  return true;
 }
 
 const char* Pool::name() const noexcept { return name_.c_str(); }
