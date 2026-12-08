@@ -159,4 +159,62 @@ sites. Two choices:
   library, so all of them would read as unknown.
 
 Baseline on `main` before any code (Cachegrind, instructions per operation): BM_Pool/64 46.5,
-BM_PoolHardened/64 114.5, BM_Slab 94.7. Results after the change: TODO.
+BM_PoolHardened/64 114.5, BM_Slab 94.7.
+
+Results. The gate is instructions per operation from Cachegrind (`valgrind --tool=cachegrind
+--cache-sim=no` on `bench_alloc`: Ir at 400 iterations minus Ir at 200, divided by 200 × 2000
+operations). Every Pool benchmark must stay within 3% of `main`, on GCC 13.3 and on Clang 18.1
+(release preset, `-O3`):
+
+| Instructions per operation | GCC `main` | GCC M13 | Clang `main` | Clang M13 |
+|---|---:|---:|---:|---:|
+| `BM_Pool/64` | 46.5 | 39.0 (−16.1%) | 50.5 | 50.5 (0.0%) |
+| `BM_PoolHardened/64` | 114.5 | 91.5 (−20.1%) | 107.0 | 109.5 (+2.3%) |
+| `BM_PoolSampled/64` | 53.5 | 46.7 (−12.6%) | 57.2 | 57.5 (+0.5%) |
+| `BM_Slab` | 94.7 | 84.2 (−11.1%) | 82.4 | 82.4 (0.0%) |
+| `BM_PoolHardenedSites/64` (new) | — | 107.0 | — | 121.5 |
+
+Across all 11 benchmarks in the list: GCC −11% to −20% (0% for `BM_NaivePool`, which does not use
+the library), Clang 0% to +2.34%. Turning `track_sites` on costs 15.5 (GCC) and 12.0 (Clang)
+instructions per operation.
+
+Wall-clock, from the two last full `scripts/verify.sh` runs (GCC, median of 5, 32 / 64 / 256-byte
+blocks; same library and benchmark code): `track_sites` adds +0.75 / +0.82 / +0.30 ns per operation
+on M13.11 (2.1 GHz host, [`VERIFICATION_REPORT.md`](VERIFICATION_REPORT.md): 30 of 30 stages pass)
+and +0.94 / +1.30 / +0.71 ns on M13.10 (2.3 GHz host).
+
+Found while implementing:
+* The first version failed the gate on GCC (+4.3% `BM_Pool`, +9.2% `BM_PoolHardened`). `caller`
+  was live across the rare refill and sampling calls, so the compiler kept it in a callee-saved
+  register, pushed and popped on every allocation. Separately, Ubuntu's GCC enables
+  `-fstack-protector-strong`, which puts a canary in any function that passes the address of a
+  local (`slot_of(p, &slot, &why)`) to a call it cannot see into.
+* GCC and Clang needed different things. Four layouts that kept GCC below `main` left Clang 5–13%
+  over on `BM_PoolHardened`. What worked on both (M13.5): `slot_of` declared `inline` in the class
+  (declaring it inline only at the definition is ill-formed, no diagnostic required:
+  [dcl.inline]); `allocate_from` handles only the common case and tail-calls a `noinline`
+  `allocate_slow` for sampling and refill; the allocation site is recorded before the bitmap
+  update, so `caller` is dead before the variable shift that needs `%cl`. On GCC this also removed
+  the canary and every saved register from the common path, hence 11–20% fewer instructions than
+  `main`.
+* Wall-clock time on this shared VM (4 vCPUs, Xeon model 173 @ 2.3 GHz) cannot resolve 3%. In five
+  interleaved runs, `BM_NaivePool` (unchanged code) moved by up to 5.7%, and two sizes of one Clang
+  code path moved +13% and −17%. With the benchmark source held identical and 11 interleaved
+  one-second runs: GCC `BM_Pool/64` −6.5%, `BM_PoolSampled/64` −11.2%, `BM_Slab` +4.8% (fastest
+  run +3.0%); Clang `BM_Pool/64` −2.5%, `BM_PoolHardened/64` +1.0%, `BM_Slab` +0.1%. GCC
+  `BM_Slab` is not explained: 11% fewer instructions and 5% fewer branches, with the same simulated
+  mispredictions and cache misses (Cachegrind `--branch-sim=yes --cache-sim=yes`). TODO: measure it
+  on bare metal with hardware counters.
+* clang-tidy (`cppcoreguidelines-pro-type-member-init`) flagged `ViolationInfo` once the new fields
+  had default initializers; all six fields have one now (M13.10).
+* The first full verify run failed two tests in `arm64-hardened` only: the "one line without
+  tracking" checks required the output to end after the report, and under the ARM64 emulator
+  qemu-user prints its own note after the trap. They now check that the next line is not an
+  indented site line (M13.11).
+* Mutation testing: five mutants of the moved hot path each fail at least two tests. Earlier, a tag
+  range test passed against a widened range check, because base + 2³¹ wraps to the reserved value;
+  points at ±2 and 4 GiB were added.
+* `sizeof(Pool)` grows from 224 to 256 bytes (site base and `sites_` vector), tracking on or off.
+* External check (`scripts/external_check.sh`): the same double free on a `malloc`ed block is
+  reported by glibc, Scudo, GWP-ASan, ASan and Valgrind. On a block of a minimal hand-written pool,
+  none of them reports it, and the next two allocations return the same block.
