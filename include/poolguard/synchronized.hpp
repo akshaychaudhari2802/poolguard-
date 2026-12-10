@@ -1,12 +1,13 @@
 #pragma once
 #include <cstddef>
 #include <mutex>
-#include <poolguard/status.hpp>
+#include <poolguard/pool.hpp>  // kMaxAlign
 #include <utility>
 
 namespace poolguard {
 
-// Wraps any poolguard allocator with one mutex so several threads can share it.
+// Wraps a Pool (or anything with the same allocate/deallocate interface) in one mutex, so several
+// threads can share it.
 template <class Alloc>
 class Synchronized {
  public:

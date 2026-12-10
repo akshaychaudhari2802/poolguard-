@@ -1,7 +1,6 @@
 include(FetchContent)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
-set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_Declare(googletest
   GIT_REPOSITORY https://github.com/google/googletest.git
   GIT_TAG v1.15.2
@@ -9,47 +8,28 @@ FetchContent_Declare(googletest
 FetchContent_MakeAvailable(googletest)
 # GoogleTest is third-party code: treat its headers as system headers (no warnings) and never run
 # clang-tidy on it.
-foreach(_t gtest gtest_main)
-  get_target_property(_inc ${_t} INTERFACE_INCLUDE_DIRECTORIES)
-  set_target_properties(${_t} PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_inc}"
-                                         CXX_CLANG_TIDY "")
-endforeach()
+get_target_property(_inc gtest INTERFACE_INCLUDE_DIRECTORIES)
+set_target_properties(gtest PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_inc}"
+                                       CXX_CLANG_TIDY "")
 include(GoogleTest)
 
-set(POOLGUARD_UNIT_TESTS "")
-
-# Under an emulator (cross-compiled ARM64 + qemu-user) a death test cannot re-exec the binary
-# ("threadsafe" style) unless binfmt_misc is set up, so fork without exec instead.
-set(_pg_gtest_args "")
+add_executable(poolguard_tests
+  test_main.cpp test_pool.cpp test_adapters.cpp test_hardened.cpp sites_helpers.cpp)
+poolguard_exe_options(poolguard_tests)
+target_include_directories(poolguard_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)  # poison.hpp
+target_link_libraries(poolguard_tests PRIVATE GTest::gtest ${CMAKE_DL_LIBS})  # dladdr
+# The helpers' pool calls must stay real calls, not tail calls, so that each recorded call site
+# lies inside the helper that made it.
+set_source_files_properties(sites_helpers.cpp PROPERTIES COMPILE_OPTIONS -fno-optimize-sibling-calls)
+# Under an emulator (ARM64 + qemu-user) a death test cannot re-run the binary, so it forks instead.
 if(CMAKE_CROSSCOMPILING)
-  set(_pg_gtest_args EXTRA_ARGS --gtest_death_test_style=fast)
+  gtest_discover_tests(poolguard_tests DISCOVERY_TIMEOUT 120
+                       EXTRA_ARGS --gtest_death_test_style=fast)
+else()
+  gtest_discover_tests(poolguard_tests DISCOVERY_TIMEOUT 120)
 endif()
 
-# pg_test(<name> <sources...>): one GoogleTest executable, discovered test by test.
-function(pg_test name)
-  add_executable(${name} ${ARGN})
-  poolguard_exe_options(${name})
-  target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(${name} PRIVATE GTest::gtest)
-  gtest_discover_tests(${name} DISCOVERY_TIMEOUT 120 ${_pg_gtest_args})
-  set(POOLGUARD_UNIT_TESTS ${POOLGUARD_UNIT_TESTS} ${name} PARENT_SCOPE)
-endfunction()
-
-pg_test(test_smoke test_smoke.cpp test_main.cpp)
-pg_test(test_upstream test_upstream.cpp test_main.cpp)
-pg_test(test_pool test_pool.cpp test_main.cpp)
-pg_test(test_adapters test_adapters.cpp test_main.cpp)
-pg_test(test_synchronized test_synchronized.cpp test_main.cpp)
-pg_test(test_hardened test_hardened.cpp test_main.cpp)
-pg_test(test_hardened_sites test_hardened_sites.cpp sites_helpers.cpp test_main.cpp)
-# Call sites must stay real calls (not tail calls) so each recorded site lies in the helper that
-# made it; dladdr then names the helper.
-if(NOT MSVC)
-  target_compile_options(test_hardened_sites PRIVATE -fno-optimize-sibling-calls)
-endif()
-target_link_libraries(test_hardened_sites PRIVATE ${CMAKE_DL_LIBS})
-
-# M11: a tiny external project can find_package(poolguard) against the install tree.
+# A tiny external project can find_package(poolguard) against the install tree.
 add_test(NAME consumer.find_package
   COMMAND ${CMAKE_COMMAND}
     -DPG_BUILD_DIR=${PROJECT_BINARY_DIR}

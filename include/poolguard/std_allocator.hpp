@@ -6,8 +6,8 @@
 
 namespace poolguard {
 
-// Makes any poolguard allocator usable by standard containers. The container holds a pointer
-// to the allocator, so the allocator must outlive the container.
+// Makes a Pool (or Synchronized<Pool>) usable by standard containers. The container keeps a
+// pointer to the pool, so the pool must outlive the container.
 template <class T, class Alloc>
 class StdAllocator {
  public:
@@ -22,10 +22,9 @@ class StdAllocator {
   };
 
   explicit StdAllocator(Alloc& a) noexcept : a_(&a) {}
+  // Not explicit: containers convert StdAllocator<T> to StdAllocator<Node> implicitly (rebind).
   template <class U>
-  StdAllocator(const StdAllocator<U, Alloc>& other) noexcept
-      : a_(other.resource()) {}  // NOLINT(google-explicit-constructor,hicpp-explicit-conversions):
-                                 // allocator rebind conversion must be implicit
+  StdAllocator(const StdAllocator<U, Alloc>& other) noexcept : a_(other.resource()) {}
 
   T* allocate(std::size_t n) {
     if (n > std::numeric_limits<std::size_t>::max() / sizeof(T)) {

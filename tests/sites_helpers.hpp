@@ -1,5 +1,5 @@
 #pragma once
-// Named call sites for test_hardened_sites.cpp. They are defined in sites_helpers.cpp, a separate
+// Named call sites for test_hardened.cpp. They are defined in sites_helpers.cpp, a separate
 // translation unit, so the test cannot inline or clone them: each recorded call site lies inside
 // one of these functions, and dladdr can name it (test executables link with -rdynamic).
 #include <poolguard/pool.hpp>

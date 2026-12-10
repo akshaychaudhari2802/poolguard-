@@ -1,18 +1,40 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <limits>
 #include <new>
 #include <poolguard/pool.hpp>
 #include <set>
 #include <stdexcept>
 #include <vector>
 
-#include "guard/poison.hpp"
+#include "poison.hpp"
 
 namespace pg = poolguard;
 
 namespace {
 std::uintptr_t addr(const void* p) { return reinterpret_cast<std::uintptr_t>(p); }
+
+// Forwards to the heap and counts chunks, so a test can check that the pool returns every one.
+class CountingUpstream final : public pg::Upstream {
+ public:
+  void* allocate_chunk(std::size_t size, std::size_t align) noexcept override {
+    void* p = pg::heap_upstream().allocate_chunk(size, align);
+    if (p != nullptr) {
+      ++allocations;
+      live_bytes += size;
+    }
+    return p;
+  }
+  void deallocate_chunk(void* p, std::size_t size, std::size_t align) noexcept override {
+    ++deallocations;
+    live_bytes -= size;
+    pg::heap_upstream().deallocate_chunk(p, size, align);
+  }
+  std::size_t allocations = 0;
+  std::size_t deallocations = 0;
+  std::size_t live_bytes = 0;
+};
 
 pg::PoolOptions opts64(const char* name = "test") {
   pg::PoolOptions o;
@@ -22,13 +44,27 @@ pg::PoolOptions opts64(const char* name = "test") {
 }
 }  // namespace
 
-TEST(Pool, RejectsZero) {
+TEST(Pool, RejectsBadOptions) {
+  constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
   pg::PoolOptions o;
   o.block_size = 0;
+  EXPECT_THROW(pg::Pool{o}, std::invalid_argument);
+  o.block_size = kMax;  // cannot be rounded up to a multiple of kMaxAlign
   EXPECT_THROW(pg::Pool{o}, std::invalid_argument);
   o.block_size = 64;
   o.blocks_per_chunk = 0;
   EXPECT_THROW(pg::Pool{o}, std::invalid_argument);
+  o.blocks_per_chunk = kMax / 2;  // 64 * kMax / 2 bytes per chunk overflows
+  EXPECT_THROW(pg::Pool{o}, std::invalid_argument);
+}
+
+TEST(Upstream, HeapIsAligned) {
+  for (const std::size_t align : {std::size_t{16}, std::size_t{64}, std::size_t{4096}}) {
+    void* p = pg::heap_upstream().allocate_chunk(1000, align);
+    ASSERT_NE(p, nullptr);
+    EXPECT_EQ(addr(p) % align, 0U) << "align " << align;
+    pg::heap_upstream().deallocate_chunk(p, 1000, align);
+  }
 }
 
 TEST(Pool, Aligned) {
@@ -149,7 +185,7 @@ TEST(Pool, Owns) {
 }
 
 TEST(Pool, ReturnsChunks) {
-  pg::CountingUpstream up(pg::heap_upstream());
+  CountingUpstream up;
   {
     pg::PoolOptions o = opts64();
     o.upstream = &up;
@@ -162,22 +198,43 @@ TEST(Pool, ReturnsChunks) {
     for (void* p : ps) {
       pool.deallocate(p, 64);
     }
-    EXPECT_GE(up.allocations(), 3U);
+    EXPECT_GE(up.allocations, 3U);
   }
-  EXPECT_EQ(up.deallocations(), up.allocations());
-  EXPECT_EQ(up.live_bytes(), 0U);
+  EXPECT_EQ(up.deallocations, up.allocations);
+  EXPECT_EQ(up.live_bytes, 0U);
 }
 
 TEST(Pool, Preallocate) {
-  pg::CountingUpstream up(pg::heap_upstream());
+  CountingUpstream up;
   pg::PoolOptions o = opts64();
   o.upstream = &up;
   o.max_chunks = 2;
   o.blocks_per_chunk = 4;
   o.preallocate = true;
   pg::Pool const pool(o);
-  EXPECT_EQ(up.allocations(), 2U);
+  EXPECT_EQ(up.allocations, 2U);
   EXPECT_EQ(pool.capacity_blocks(), 8U);
+}
+
+TEST(Pool, PreallocateFailureReturnsChunks) {
+  class FailSecond final : public pg::Upstream {  // the second chunk fails
+   public:
+    void* allocate_chunk(std::size_t size, std::size_t align) noexcept override {
+      return ++calls == 2 ? nullptr : counting.allocate_chunk(size, align);
+    }
+    void deallocate_chunk(void* p, std::size_t size, std::size_t align) noexcept override {
+      counting.deallocate_chunk(p, size, align);
+    }
+    int calls = 0;
+    CountingUpstream counting;
+  } up;
+  pg::PoolOptions o = opts64();
+  o.upstream = &up;
+  o.max_chunks = 3;
+  o.preallocate = true;
+  EXPECT_THROW(pg::Pool{o}, std::bad_alloc);
+  EXPECT_EQ(up.counting.allocations, 1U);
+  EXPECT_EQ(up.counting.live_bytes, 0U);  // the first chunk went back
 }
 
 TEST(Pool, Invariants) {
