@@ -1,6 +1,7 @@
 #pragma once
 // The "no overhead" baseline: a minimal hand-written pool with a vector free list and no
-// poisoning. Used by the zoo (it misses the bugs) and by the benchmarks (speed reference).
+// poisoning: the speed reference in the benchmarks, and the "plain pool" in
+// scripts/external_check.sh.
 #include <cstddef>
 #include <new>
 #include <vector>

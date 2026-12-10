@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # External check: the same double free, on a malloc'd block and on a block of a minimal
-# hand-written pool (tests/zoo/naive_pool.hpp), under glibc, Scudo, GWP-ASan, ASan and Valgrind.
+# hand-written pool (bench/naive_pool.hpp), under glibc, Scudo, GWP-ASan, ASan and Valgrind.
 # Prints, per run, the exit status and the first line a tool wrote about the bug (if any).
 # A tool that is not installed is reported as SKIP.
 set -u
@@ -12,7 +12,7 @@ cat >"$OUT/probe.cpp" <<'EOF'
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include "zoo/naive_pool.hpp"
+#include "naive_pool.hpp"
 static NaivePool pool(64, 16);
 static bool pooled = false;
 __attribute__((noinline)) void* make_order() { return pooled ? pool.allocate() : std::malloc(48); }
@@ -28,8 +28,8 @@ int main(int argc, char** argv) {
   std::printf("next two allocations: %s\n", x == y ? "the same block (two owners)" : "different blocks");
 }
 EOF
-g++ -std=c++17 -O2 -g -Itests "$OUT/probe.cpp" -o "$OUT/probe" || exit 1
-g++ -std=c++17 -O1 -g -fsanitize=address -Itests "$OUT/probe.cpp" -o "$OUT/probe_asan" || exit 1
+g++ -std=c++17 -O2 -g -Ibench "$OUT/probe.cpp" -o "$OUT/probe" || exit 1
+g++ -std=c++17 -O1 -g -fsanitize=address -Ibench "$OUT/probe.cpp" -o "$OUT/probe_asan" || exit 1
 echo "g++ $(g++ -dumpfullversion); $(ldd --version | head -1); Scudo: $SCUDO; $(valgrind --version 2>/dev/null)"
 
 run() {  # label command...

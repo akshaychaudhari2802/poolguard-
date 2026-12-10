@@ -13,7 +13,7 @@
 #include <random>
 #include <vector>
 
-#include "zoo/naive_pool.hpp"
+#include "naive_pool.hpp"
 
 namespace pg = poolguard;
 
@@ -56,7 +56,6 @@ pg::PoolOptions pool_opts(std::size_t size) {
   pg::PoolOptions o;
   o.block_size = size;
   o.blocks_per_chunk = kBatch;
-  o.hardened = false;  // BM_Pool stays unhardened even when built with -DPOOLGUARD_HARDENED=ON
   return o;
 }
 
@@ -99,7 +98,7 @@ void BM_PoolHardened(benchmark::State& state) {  // same work as BM_Pool, harden
       [&](void* p, std::size_t) { pool.deallocate(p, n); });
 }
 
-void BM_PoolHardenedSites(benchmark::State& state) {  // BM_PoolHardened plus track_sites (M13)
+void BM_PoolHardenedSites(benchmark::State& state) {  // BM_PoolHardened plus track_sites
   const std::size_t n = arg_size(state);
   pg::PoolOptions o = pool_opts(n);
   o.hardened = true;

@@ -8,9 +8,7 @@ add_executable(provenance_demo provenance_demo.cpp)
 poolguard_exe_options(provenance_demo)
 # Tail calls remove the caller's frame from every backtrace (cancel_order ends by calling
 # deallocate). Keeping sibling calls as real calls is the usual advice for readable crash stacks.
-if(NOT MSVC)
-  target_compile_options(provenance_demo PRIVATE -fno-optimize-sibling-calls)
-endif()
+target_compile_options(provenance_demo PRIVATE -fno-optimize-sibling-calls)
 
 if(POOLGUARD_BUILD_TESTS)
   add_test(NAME example.list COMMAND example_list)

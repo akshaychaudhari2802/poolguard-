@@ -14,4 +14,3 @@ set_target_properties(benchmark PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES 
 
 add_executable(bench_alloc bench_alloc.cpp)
 target_link_libraries(bench_alloc PRIVATE poolguard::poolguard poolguard_warnings benchmark::benchmark)
-target_include_directories(bench_alloc PRIVATE ${PROJECT_SOURCE_DIR}/tests)  # zoo/naive_pool.hpp

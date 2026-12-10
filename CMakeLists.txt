@@ -8,15 +8,11 @@ option(POOLGUARD_BUILD_EXAMPLES "Build examples/" ${PROJECT_IS_TOP_LEVEL})
 # ---------------------------------------------------------------------------
 # Warnings (INTERFACE target, linked PRIVATE everywhere)
 # ---------------------------------------------------------------------------
+# GCC or Clang only: the library uses __builtin_trap and __builtin_return_address.
 add_library(poolguard_warnings INTERFACE)
-if(MSVC)
-  target_compile_options(poolguard_warnings INTERFACE /W4 /WX /permissive-)
-else()
-  target_compile_options(poolguard_warnings INTERFACE
-    -Wall -Wextra -Wpedantic -Wshadow -Wformat=2 -Werror
-    $<$<COMPILE_LANGUAGE:CXX>:-Wconversion -Wsign-conversion -Wold-style-cast
-      -Wnon-virtual-dtor -Woverloaded-virtual -Wdouble-promotion>)
-endif()
+target_compile_options(poolguard_warnings INTERFACE
+  -Wall -Wextra -Wpedantic -Wshadow -Wformat=2 -Werror -Wconversion -Wsign-conversion
+  -Wold-style-cast -Wnon-virtual-dtor -Woverloaded-virtual -Wdouble-promotion)
 
 # ---------------------------------------------------------------------------
 # The library
@@ -33,7 +29,7 @@ target_include_directories(poolguard
   PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(poolguard PUBLIC Threads::Threads PRIVATE poolguard_warnings)
 
-# Test and example executables get -rdynamic on Linux so that backtrace_symbols_fd() prints
+# Test and example executables get -rdynamic on Linux, so that backtrace_symbols_fd() can print
 # function names in hardened-mode reports.
 function(poolguard_exe_options target)
   target_link_libraries(${target} PRIVATE poolguard::poolguard poolguard_warnings)
