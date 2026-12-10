@@ -1,6 +1,8 @@
 # Design log
 
-Short notes per milestone: what was built, what was decided, and why.
+Short notes per milestone: what was built, what was decided, and why. M0 to M13 describe features
+that M14 removed (checked mode, field mode, Arena, Slab, the C API, real-time helpers, Valgrind
+support); they stay here as history and in git.
 
 ## M0 — Skeleton
 CMake 3.21 + `CMakePresets.json` (debug, asan, release, tsan, tidy, valgrind), `poolguard_warnings`
@@ -220,3 +222,46 @@ Found while implementing:
 * External check (`scripts/external_check.sh`): the same double free on a `malloc`ed block is
   reported by glibc, Scudo, GWP-ASan, ASan and Valgrind. On a block of a minimal hand-written pool,
   none of them reports it, and the next two allocations return the same block.
+
+## M14 — Simplify to the core
+
+The project had grown past what one person can explain line by line in an interview. M14 keeps
+the story the README leads with (a pool whose release build catches a double free and names the
+call sites) and removes everything else.
+
+* Kept: `Pool` with `hardened` and `track_sites`, ASan poisoning in ASan builds, `Upstream` and
+  `heap_upstream()`, `StdAllocator`, `Synchronized`.
+* Removed (M14.1–M14.6): the C API, the real-time helpers, the pmr adapter, `Arena`, `Slab`,
+  field mode, Valgrind support, and checked mode with its block registry, quarantine, redzones,
+  leak reports and generated `config.hpp`. There is one build now; ASan builds are detected with
+  `__SANITIZE_ADDRESS__` / `__has_feature(address_sanitizer)`.
+* Rewritten (M14.7–M14.10): one chunk list sorted by address instead of two; call sites stored as
+  plain pointers (16 bytes per block instead of 8, no 32-bit tag encoding); size checks in the
+  constructor, helpers private to `pool.cpp`; `Status`, `BufferUpstream`, `math.hpp`,
+  `constants.hpp`, `sites.hpp` and the hand-written signal-safe text buffer gone (reports use
+  `fprintf`); MSVC branches gone; the tests build into one executable.
+* Kept from M13: `find_slot` (was `slot_of`) declared `inline` in the class. The first rewrite
+  dropped that, GCC stopped inlining it, and every `deallocate` paid for a call, three saved
+  registers and a stack canary: +5% instructions on `BM_Pool`, +14% on `BM_PoolHardened`.
+
+Size (`cloc`, code lines; `1e2a692` → `4f0cfb4`): library (`include` + `src`) 2,934 → 501 in
+39 → 10 files; tests 2,231 → 751; examples 233 → 137. Complexity (`lizard include src`): 206 →
+47 functions, average cyclomatic complexity 3.0 → 2.1, highest 13 → 9, functions above 8: 17 → 2.
+
+Instructions per operation (Cachegrind, `(Ir@400 − Ir@200) / (200 × 2000)`, release):
+
+| Benchmark | GCC 13 before | after | Clang 18 before | after |
+|---|---:|---:|---:|---:|
+| `BM_NaivePool/64` (unchanged code) | 12.0 | 12.0 | 10.5 | 10.5 |
+| `BM_Pool/32` | 39.0 | 33.0 | 50.5 | 44.5 |
+| `BM_Pool/64` | 39.0 | 33.0 | 50.5 | 44.5 |
+| `BM_Pool/256` | 40.5 | 33.0 | 52.5 | 44.5 |
+| `BM_PoolHardened/64` | 91.5 | 77.5 | 109.5 | 99.0 |
+| `BM_PoolHardenedSites/64` | 107.0 | 81.0 | 121.5 | 102.0 |
+| `BM_ListPool` | 52.5 | 46.5 | 62.0 | 56.0 |
+
+Part of the `BM_Pool` gain is not the rewrite: the old benchmark ran with field mode on, which
+added an ownership check to every free. `track_sites` now costs 3.5 instructions per operation
+with GCC and 3.0 with Clang (15.5 and 12.0 before): a store of the caller, with no subtraction or
+range check.
+

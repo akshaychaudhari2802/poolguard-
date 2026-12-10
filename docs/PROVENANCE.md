@@ -1,77 +1,53 @@
-# Call-site provenance for hardened mode (M13)
+# Call sites in hardened reports (`track_sites`)
 
-**Problem.** A hardened release build stops at a double free with `double free of 0x… in pool
-'orders'`. The core dump shows the *second* free; the *first* free (the other half of the bug) and
-the allocation are gone. glibc's own check has the same gap (`free(): double free detected in
-tcache 2`), and ASan, Valgrind and GWP-ASan either do not run in release or do not see inside a
-pool. Goal: the release report names where the block was allocated and first freed, for 8 bytes
-per block and no stack unwinding.
+**Problem.** A hardened pool stops at a double free with `double free of 0x… in pool 'orders'`.
+The core dump shows the *second* free. The *first* free (the other half of the bug) and the
+allocation are gone. glibc's own check has the same gap (`free(): double free detected in tcache
+2`), and ASan, Valgrind and GWP-ASan either do not run in release builds or do not see inside a
+pool. Goal: the release report names where the block was allocated and first freed, with no stack
+unwinding.
 
-**API (additive).**
+**API.**
 ```cpp
-struct PoolOptions { /* … */ bool track_sites = false; };  // hardened pools; 8 bytes per block
-struct SlabOptions { /* … */ bool track_sites = false; };  // passed to every size-class pool
+struct PoolOptions { /* ... */ bool hardened = false; bool track_sites = false; };
 struct ViolationInfo {
-  Violation kind; const void* ptr; const char* pool_name;  // unchanged
-  const void* alloc_site = nullptr;       // the block's last allocate (double, interior free)
-  const void* first_free_site = nullptr;  // the free before this one (double free)
-  const void* freed_at = nullptr;         // this bad free; non-null only when sites are tracked
+  Violation kind; const void* ptr; const char* pool_name;
+  const void* alloc_site;       // the block's last allocate (double free, interior free)
+  const void* first_free_site;  // the free before this one (double free)
+  const void* freed_at;         // this bad free; non-null only when sites are tracked
 };
 ```
-Internal: `detail::hardening_violate(const ViolationInfo&)` replaces the three-argument form.
 
-**Algorithm.** Every public allocate/free already passes its return address (`POOLGUARD_CALLER()`)
-down as `caller`. A tracked pool keeps `sites_[slot] = {alloc, free}`: two `int32_t` tags, outside
-the blocks like the live bitmap. A tag is the signed distance of a call site from `site_base_`,
-the first call site the pool saw; `INT32_MIN` means unknown. If |site − base| > 2³¹ − 1 (code in
-another shared object far away), the tag is unknown. x86-64's default code model already assumes
-one binary spans less than 2 GiB.
-* allocate, before the live bit is set: `sites_[slot].alloc = tag(caller)`.
-* valid free, after the bit is cleared: `sites_[slot].free = tag(caller)`.
-* bad free: a cold helper fills the three fields from `sites_[slot]` and `caller`, then the handler
-  runs and the pool traps (enforce) or drops the free (observe). After the existing line, the
-  default handler prints one frame per site with `backtrace_symbols_fd` (no `malloc`), in the same
-  format as field mode.
-* Hot path (found while measuring, M13.5): `caller` must never live across a call, or the
-  compiler keeps it in a callee-saved register and saves it on every allocation. So
-  `allocate_from` handles only the common case and tail-calls a `noinline` `allocate_slow` for a
-  sampled block or an empty free list. Recording the site before the bitmap update ends `caller`'s
-  life before the variable shift, which needs `%cl` on x86-64.
+**How it works.**
+* `allocate`, `try_allocate` and `deallocate` read their own return address with
+  `__builtin_return_address(0)`: the address in the user's function right after the call. No
+  unwinding, no system call.
+* A tracked pool keeps `sites_[slot] = {allocated, freed}`, two plain pointers per block (16
+  bytes), in a vector outside the blocks, like the live bitmap. A stray write through a dangling
+  pointer cannot erase them.
+* Allocate stores the caller in `allocated`; a valid free stores it in `freed`.
+* A bad free goes to the out-of-line `report()`, which copies the block's two sites and the
+  current caller into a `ViolationInfo`. The built-in handler prints its usual line, then one line
+  per site with `backtrace_symbols_fd`, which turns an address into `prog(function+offset)`.
+* `allocate_from` handles only the common case; an empty free list goes to the `noinline`
+  `allocate_slow`. So the common path makes no call, and `caller` never has to be kept in a saved
+  register across one.
 
-**Invariants.** (1) Tracking on: `sites_.size() >= capacity_blocks()`; `sites_` grows only inside
-`add_chunk`'s `try` block, next to the bitmap. (2) A free slot's `free` tag is the free that
-cleared its bit, and `alloc` is the allocate before it. (3) A reported bad free never writes
-`sites_`, so observe mode keeps the real first free. (4) Tracking off: `sites_` is never read or
-written, memory is unchanged, and so is the one-line report.
+**Rules that hold.** (1) With tracking on, `sites_` has one entry per block; it grows only in
+`add_chunk`, before the chunk's blocks are handed out. (2) A reported bad free writes nothing, so
+in observe mode a later report still names the real first free. (3) With tracking off, `sites_`
+is empty and the report is one line.
 
-**Thread safety.** No new shared state. `sites_` and `site_base_` belong to the pool and follow
-its rule (one thread at a time, or `Synchronized<>`). The handler gets a `ViolationInfo` on the
-stack. The global mode, handler and counter are the existing atomics.
+**Edge cases.** A reused block: the sites describe its latest lifetime. A block that was never
+handed out, then freed: a double free with both sites unknown. An interior free: the sites of the
+block it points into. A foreign free: no block, so only `freed_at`. A caller that ends with the
+call to `deallocate` (a tail call): the site is one frame up. Through `StdAllocator`: the site is
+inside the container code that called the allocator.
 
-**Failure behaviour.** If `sites_` cannot grow, `add_chunk` fails and allocation returns `nullptr`
-or throws `std::bad_alloc`, as with the bitmap. `deallocate` stays `noexcept` and allocation-free.
-Real-time pools reserve `sites_` in the constructor, so they make no heap calls afterwards. An
-unknown site becomes `nullptr` and is printed as `(no stack available)`.
+**Out of scope.** Full stacks in release builds (a `backtrace()` call costs about a microsecond).
+Catching a stale free after the block was handed out again (needs delayed reuse). Function names
+need `-rdynamic` (or run `addr2line` on the printed address).
 
-**Edge cases.** Reused slot: the tags show the latest lifetime. Never-allocated slot freed:
-reported as a double free (as today), both tags unknown. Interior free: the containing block's
-`alloc_site`. Foreign free: no slot, only `freed_at`. Tail call in the caller: the site is one
-frame up, as with field mode's stacks. Through `StdAllocator`/`PmrResource`/the C API: the site is
-the adapter's caller (one frame only). Field-sampled blocks, Slab large blocks, checked builds and
-`hardened = false`: not tracked.
-
-**Test plan** (fast builds; deterministic, no clocks or sleeps). Tag round trip at 0, ±1, ±(2³¹−1);
-±2³¹ is unknown; bases near 0 and near `UINTPTR_MAX`. Default report names all three sites (death
-test). The handler receives the right sites, named via `dladdr` (helper functions live in their own
-translation unit, so nothing inlines or clones them). Latest lifetime wins. Observe keeps the
-first free. Interior, foreign and never-allocated cases. Off means no sites. Slab passes the option
-on. Many chunks. `RealtimeNoHeap.LoopHardenedSites`. New `BM_PoolHardenedSites`. Gate: Cachegrind
-instructions per operation of every existing Pool benchmark within 3% of `main`.
-
-**Size budget** (library lines, cloc; limit 281). `hardening.hpp` 5 · `pool.hpp` 10 ·
-`slab.hpp`+`slab.cpp` 2 · `src/guard/sites.hpp` (new) 25 · `pool.cpp` 35 · `hardening.cpp` 25 →
-about 100. Actual: +116 (`cloc include src`: 2,818 code lines on `main`, 2,934 after M13).
-
-**Out of scope.** Full stacks in release (two `backtrace()` calls cost about 1.3 µs, DESIGN_LOG
-M12). Catching a stale free after the block was reused (needs delayed reuse). Symbolising beyond
-`backtrace_symbols_fd` (link with `-rdynamic`, or run `addr2line` on the address). Arena.
+**History.** The first version (M13) stored each site as a 32-bit distance from the pool's first
+call site, 8 bytes per block instead of 16. M14 replaced that with plain pointers: half the code,
+and no "unknown" case for code more than 2 GiB away.
