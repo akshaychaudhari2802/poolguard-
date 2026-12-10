@@ -64,7 +64,9 @@ class Pool {
   void* allocate_slow(std::size_t size, const void* caller) noexcept;
   void* pop_block(std::size_t size, const void* caller) noexcept;
   bool add_chunk() noexcept;
-  bool find_slot(const void* p, std::size_t* slot, Violation* why) const noexcept;
+  // Inline (every hardened call uses it); defined in pool.cpp, its only user. It must be declared
+  // inline here, in the class, not only at the definition: [dcl.inline].
+  inline bool find_slot(const void* p, std::size_t* slot, Violation* why) const noexcept;
   void report(Violation why, const void* p, std::size_t slot, const void* caller) const noexcept;
   void release_chunks() noexcept;
 

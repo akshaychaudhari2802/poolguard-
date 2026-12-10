@@ -110,9 +110,8 @@ bool Pool::add_chunk() noexcept {
 }
 
 // Binary search for the chunk that holds p, then the block inside it. On false, *why says why:
-// p is in no chunk, or p points inside a block (then *slot is that block). Inline, because every
-// hardened allocate and deallocate calls it.
-inline bool Pool::find_slot(const void* p, std::size_t* slot, Violation* why) const noexcept {
+// p is in no chunk, or p points inside a block (then *slot is that block).
+bool Pool::find_slot(const void* p, std::size_t* slot, Violation* why) const noexcept {
   const std::uintptr_t a = address(p);
   // The first chunk that starts after p. Only the chunk before it can hold p.
   const auto next =

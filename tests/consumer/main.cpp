@@ -1,6 +1,6 @@
 #include <cstdio>
-#include <poolguard/poolguard.hpp>
 #include <list>
+#include <poolguard/poolguard.hpp>
 
 int main() {
   poolguard::Pool pool;
