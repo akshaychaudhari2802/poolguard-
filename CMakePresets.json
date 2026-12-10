@@ -61,14 +61,6 @@
       }
     },
     {
-      "name": "valgrind",
-      "inherits": "base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "POOLGUARD_VALGRIND": "ON"
-      }
-    },
-    {
       "name": "hardened",
       "inherits": "base",
       "cacheVariables": {
@@ -98,10 +90,6 @@
     {
       "name": "tidy",
       "configurePreset": "tidy"
-    },
-    {
-      "name": "valgrind",
-      "configurePreset": "valgrind"
     },
     {
       "name": "hardened",
@@ -140,13 +128,6 @@
     {
       "name": "tidy",
       "configurePreset": "tidy",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "valgrind",
-      "configurePreset": "valgrind",
       "output": {
         "outputOnFailure": true
       }

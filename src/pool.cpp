@@ -87,7 +87,6 @@ Pool::Pool(const PoolOptions& options)
   quarantine_.reserve(cap);
 #endif
   detail::install_asan_hook();
-  detail::vg_create_pool(this);
   if (options.preallocate) {
     const std::size_t n = max_chunks_ != 0 ? max_chunks_ : 1;
     for (std::size_t i = 0; i < n; ++i) {
@@ -145,7 +144,6 @@ bool Pool::add_chunk() noexcept {
     return false;
   }
   detail::poison(mem, bytes);
-  detail::vg_noaccess(mem, bytes);
   chunks_.push_back(Chunk{mem, bytes});
   const ChunkRef ref{reinterpret_cast<std::uintptr_t>(mem),
                      reinterpret_cast<std::uintptr_t>(mem) + bytes,
@@ -227,7 +225,6 @@ void* Pool::pop_block(std::size_t s, const void* caller) noexcept {
   (void)caller;
 #endif
   detail::unpoison(p, s);
-  detail::vg_pool_alloc(this, p, s);
   return p;
 }
 
@@ -267,7 +264,6 @@ void Pool::deallocate_from(void* p, std::size_t size, const void* caller) noexce
   (void)caller;
 #endif
   detail::poison(p, slot_user_);
-  detail::vg_pool_free(this, p);
   --live_;
   // NOLINTNEXTLINE(cppcoreguidelines-avoid-do-while): the prescribed POOLGUARD_CHECK macro
   POOLGUARD_CHECK(free_.size() < free_.capacity());
@@ -352,13 +348,11 @@ void Pool::release_quarantine() noexcept {
 }
 
 void Pool::release_all() noexcept {
-  detail::vg_destroy_pool(this);
 #if POOLGUARD_CHECKED
   detail::Registry::instance().unregister_owner(owner_id_);
 #endif
   for (const Chunk& c : chunks_) {
     detail::unpoison(c.base, c.bytes);
-    detail::vg_undefined(c.base, c.bytes);
     upstream_->deallocate_chunk(c.base, c.bytes, detail::kChunkAlign);
   }
   chunks_.clear();

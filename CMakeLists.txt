@@ -8,7 +8,6 @@ set(POOLGUARD_CHECKS "AUTO" CACHE STRING "Checked mode: AUTO, ON or OFF")
 set_property(CACHE POOLGUARD_CHECKS PROPERTY STRINGS AUTO ON OFF)
 set(POOLGUARD_SANITIZER "none" CACHE STRING "Sanitizer: none or address")
 set_property(CACHE POOLGUARD_SANITIZER PROPERTY STRINGS none address)
-option(POOLGUARD_VALGRIND "Valgrind client requests (checked mode, no ASan)" OFF)
 option(POOLGUARD_BUILD_TESTS "Build tests/" ${PROJECT_IS_TOP_LEVEL})
 option(POOLGUARD_BUILD_BENCH "Build bench/ (fetches Google Benchmark)" OFF)
 option(POOLGUARD_BUILD_EXAMPLES "Build examples/" ${PROJECT_IS_TOP_LEVEL})
@@ -35,18 +34,6 @@ endif()
 if(_pg_asan AND NOT _pg_checked)
   message(FATAL_ERROR "POOLGUARD_SANITIZER=address requires POOLGUARD_CHECKS ON or AUTO")
 endif()
-set(_pg_valgrind 0)
-if(POOLGUARD_VALGRIND)
-  if(_pg_asan OR NOT _pg_checked)
-    message(FATAL_ERROR "POOLGUARD_VALGRIND needs checked mode and no address sanitizer")
-  endif()
-  find_path(POOLGUARD_VALGRIND_INCLUDE_DIR valgrind/memcheck.h)
-  if(NOT POOLGUARD_VALGRIND_INCLUDE_DIR)
-    message(FATAL_ERROR "POOLGUARD_VALGRIND=ON but valgrind/memcheck.h was not found "
-                        "(install the valgrind development headers)")
-  endif()
-  set(_pg_valgrind 1)
-endif()
 # Hardened release mode (M10): only the default of PoolOptions/SlabOptions::hardened. It does not
 # change any class layout, and checked builds ignore it (they already check everything).
 option(POOLGUARD_HARDENED "Default PoolOptions::hardened to true (catch bad frees in release)" OFF)
@@ -57,7 +44,7 @@ endif()
 configure_file(include/poolguard/config.hpp.in
                ${PROJECT_BINARY_DIR}/include/poolguard/config.hpp @ONLY)
 message(STATUS "poolguard: checked=${_pg_checked} asan=${_pg_asan} "
-               "valgrind=${_pg_valgrind} hardened-default=${_pg_hardened}")
+               "hardened-default=${_pg_hardened}")
 
 # ---------------------------------------------------------------------------
 # Warnings (INTERFACE target, linked PRIVATE everywhere)
@@ -92,9 +79,6 @@ target_include_directories(poolguard
 if(_pg_asan)
   target_compile_options(poolguard PUBLIC -fsanitize=address -fno-omit-frame-pointer)
   target_link_options(poolguard PUBLIC -fsanitize=address)
-endif()
-if(_pg_valgrind)
-  target_include_directories(poolguard PRIVATE ${POOLGUARD_VALGRIND_INCLUDE_DIR})
 endif()
 target_link_libraries(poolguard PUBLIC Threads::Threads PRIVATE poolguard_warnings)
 
