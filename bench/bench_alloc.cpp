@@ -10,7 +10,6 @@
 #include <numeric>
 #include <poolguard/arena.hpp>
 #include <poolguard/field.hpp>
-#include <poolguard/pmr_resource.hpp>
 #include <poolguard/pool.hpp>
 #include <poolguard/slab.hpp>
 #include <poolguard/std_allocator.hpp>
@@ -134,16 +133,6 @@ void BM_PoolSampled(benchmark::State& state) {  // field mode on, about 1 in 500
       [&](void* p, std::size_t) { pool.deallocate(p, n); });
 }
 
-void BM_PoolViaPmr(benchmark::State& state) {
-  const std::size_t n = arg_size(state);
-  pg::Pool pool(pool_opts(n));
-  pg::PmrResource<pg::Pool> resource(pool);
-  std::pmr::memory_resource& mr = resource;
-  batch(
-      state, [&](std::size_t) { return mr.allocate(n, alignof(std::max_align_t)); },
-      [&](void* p, std::size_t) { mr.deallocate(p, n, alignof(std::max_align_t)); });
-}
-
 void BM_PmrUnsyncPool(benchmark::State& state) {
   const std::size_t n = arg_size(state);
   std::pmr::unsynchronized_pool_resource mr;
@@ -220,7 +209,6 @@ BENCHMARK(BM_Pool)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolHardened)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolHardenedSites)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolSampled)->Arg(32)->Arg(64)->Arg(256);
-BENCHMARK(BM_PoolViaPmr)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PmrUnsyncPool)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_Slab);
 BENCHMARK(BM_PmrUnsyncPoolMixed);

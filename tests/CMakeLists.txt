@@ -47,7 +47,6 @@ pg_test(test_arena test_arena.cpp test_main.cpp)
 pg_test(test_slab test_slab.cpp test_main.cpp)
 pg_test(test_adapters test_adapters.cpp test_main.cpp)
 pg_test(test_synchronized test_synchronized.cpp test_main.cpp)
-pg_test(test_realtime test_realtime.cpp test_main.cpp)
 pg_test(test_hardened test_hardened.cpp test_main.cpp)
 pg_test(test_hardened_sites test_hardened_sites.cpp sites_helpers.cpp test_main.cpp)
 # Call sites must stay real calls (not tail calls) so each recorded site lies in the helper that
@@ -57,11 +56,6 @@ if(NOT MSVC)
 endif()
 target_link_libraries(test_hardened_sites PRIVATE ${CMAKE_DL_LIBS})
 pg_test(test_field test_field.cpp)   # has its own main: it enables field mode first
-
-# Release only: replaces global operator new for the whole executable.
-if(NOT _pg_checked AND CMAKE_BUILD_TYPE STREQUAL "Release")
-  pg_test(test_realtime_no_heap test_realtime_no_heap.cpp test_main.cpp)
-endif()
 
 # The bug zoo: planted bugs that ASan + poolguard must catch (asan preset only).
 if(_pg_asan)

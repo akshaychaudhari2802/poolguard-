@@ -4,9 +4,7 @@
 #include <poolguard/config.hpp>
 #include <poolguard/field.hpp>
 #include <poolguard/hardening.hpp>
-#include <poolguard/pmr_resource.hpp>
 #include <poolguard/pool.hpp>
-#include <poolguard/realtime.hpp>
 #include <poolguard/report.hpp>
 #include <poolguard/slab.hpp>
 #include <poolguard/status.hpp>

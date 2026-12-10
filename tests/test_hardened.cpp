@@ -5,7 +5,6 @@
 #include <atomic>
 #include <poolguard/hardening.hpp>
 #include <poolguard/pool.hpp>
-#include <poolguard/realtime.hpp>
 #include <poolguard/slab.hpp>
 #include <set>
 #include <vector>
@@ -180,24 +179,6 @@ TEST(Hardened, ManyChunksNoFalsePositives) {
     pool.deallocate(p, 64);
   }
   EXPECT_EQ(g_seen.load(), 0);
-  EXPECT_EQ(pool.live_blocks(), 0U);
-}
-
-TEST(Hardened, RealtimePoolStillWorks) {
-  PG_ONLY_FAST();
-  alignas(64) static unsigned char buffer[1 << 16];
-  pg::BufferUpstream up(buffer, sizeof buffer);
-  pg::PoolOptions o = pg::realtime_pool_options(64, 512, up);
-  o.hardened = true;
-  pg::Pool pool(o);
-  std::vector<void*> ps;
-  while (void* p = pool.try_allocate(64)) {
-    ps.push_back(p);
-  }
-  EXPECT_EQ(ps.size(), 512U);
-  for (void* p : ps) {
-    pool.deallocate(p, 64);
-  }
   EXPECT_EQ(pool.live_blocks(), 0U);
 }
 
