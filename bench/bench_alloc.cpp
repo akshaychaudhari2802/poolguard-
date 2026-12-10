@@ -8,10 +8,8 @@
 #include <memory_resource>
 #include <new>
 #include <numeric>
-#include <poolguard/arena.hpp>
 #include <poolguard/field.hpp>
 #include <poolguard/pool.hpp>
-#include <poolguard/slab.hpp>
 #include <poolguard/std_allocator.hpp>
 #include <random>
 #include <vector>
@@ -34,17 +32,6 @@ const std::vector<std::size_t>& free_order() {
     return v;
   }();
   return order;
-}
-
-const std::vector<std::size_t>& mixed_sizes() {  // random sizes 16..512, fixed seed
-  static const std::vector<std::size_t> sizes = [] {
-    std::vector<std::size_t> v(kBatch);
-    std::mt19937 rng(42);
-    std::uniform_int_distribution<std::size_t> dist(16, 512);
-    for (std::size_t& s : v) s = dist(rng);
-    return v;
-  }();
-  return sizes;
 }
 
 // The shared harness: alloc(i) returns block i; release(p, i) frees it.
@@ -141,43 +128,6 @@ void BM_PmrUnsyncPool(benchmark::State& state) {
       [&](void* p, std::size_t) { mr.deallocate(p, n, alignof(std::max_align_t)); });
 }
 
-void BM_Slab(benchmark::State& state) {
-  const std::vector<std::size_t>& sizes = mixed_sizes();
-  pg::Slab slab;
-  batch(
-      state, [&](std::size_t i) { return slab.allocate(sizes[i]); },
-      [&](void* p, std::size_t i) { slab.deallocate(p, sizes[i]); });
-}
-
-void BM_PmrUnsyncPoolMixed(benchmark::State& state) {
-  const std::vector<std::size_t>& sizes = mixed_sizes();
-  std::pmr::unsynchronized_pool_resource mr;
-  batch(
-      state, [&](std::size_t i) { return mr.allocate(sizes[i], alignof(std::max_align_t)); },
-      [&](void* p, std::size_t i) { mr.deallocate(p, sizes[i], alignof(std::max_align_t)); });
-}
-
-void BM_Arena(benchmark::State& state) {  // allocate 1000, then reset() (no individual frees)
-  const std::size_t n = arg_size(state);
-  pg::Arena arena;
-  for (auto _ : state) {
-    for (std::size_t i = 0; i < kBatch; ++i) benchmark::DoNotOptimize(arena.allocate(n));
-    arena.reset();
-  }
-  state.SetItemsProcessed(state.iterations() * kItemsPerIteration);
-}
-
-void BM_PmrMonotonic(benchmark::State& state) {
-  const std::size_t n = arg_size(state);
-  std::pmr::monotonic_buffer_resource mr;
-  for (auto _ : state) {
-    for (std::size_t i = 0; i < kBatch; ++i)
-      benchmark::DoNotOptimize(mr.allocate(n, alignof(std::max_align_t)));
-    mr.release();
-  }
-  state.SetItemsProcessed(state.iterations() * kItemsPerIteration);
-}
-
 template <class List>
 void list_work(benchmark::State& state, List& l) {
   for (auto _ : state) {
@@ -210,10 +160,6 @@ BENCHMARK(BM_PoolHardened)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolHardenedSites)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolSampled)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PmrUnsyncPool)->Arg(32)->Arg(64)->Arg(256);
-BENCHMARK(BM_Slab);
-BENCHMARK(BM_PmrUnsyncPoolMixed);
-BENCHMARK(BM_Arena)->Arg(32)->Arg(64)->Arg(256);
-BENCHMARK(BM_PmrMonotonic)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_ListStd);
 BENCHMARK(BM_ListPool);
 

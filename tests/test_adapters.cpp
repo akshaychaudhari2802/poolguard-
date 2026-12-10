@@ -1,25 +1,10 @@
 #include <gtest/gtest.h>
 
 #include <list>
-#include <poolguard/arena.hpp>
 #include <poolguard/pool.hpp>
-#include <poolguard/slab.hpp>
 #include <poolguard/std_allocator.hpp>
-#include <vector>
 
 namespace pg = poolguard;
-
-TEST(Adapters, VectorSlab) {
-  pg::Slab slab;
-  using Alloc = pg::StdAllocator<int, pg::Slab>;
-  std::vector<int, Alloc> v{Alloc(slab)};
-  for (int i = 0; i < 10000; ++i) {
-    v.push_back(i);
-  }
-  for (int i = 0; i < 10000; ++i) {
-    ASSERT_EQ(v[static_cast<std::size_t>(i)], i);
-  }
-}
 
 TEST(Adapters, ListPool) {
   pg::PoolOptions o;
@@ -39,15 +24,15 @@ TEST(Adapters, ListPool) {
 }
 
 TEST(Adapters, RebindEqual) {
-  pg::Slab a;
-  pg::Slab b;
-  const pg::StdAllocator<int, pg::Slab> x(a);
-  const pg::StdAllocator<double, pg::Slab> y(x);  // rebind conversion
+  pg::Pool a;
+  pg::Pool b;
+  const pg::StdAllocator<int, pg::Pool> x(a);
+  const pg::StdAllocator<double, pg::Pool> y(x);  // rebind conversion
   EXPECT_TRUE(x == y);
   EXPECT_FALSE(x != y);
-  const pg::StdAllocator<int, pg::Slab> z(b);
+  const pg::StdAllocator<int, pg::Pool> z(b);
   EXPECT_FALSE(x == z);
   EXPECT_TRUE(x != z);
-  using Rebound = std::allocator_traits<pg::StdAllocator<int, pg::Slab>>::rebind_alloc<double>;
-  static_assert(std::is_same_v<Rebound, pg::StdAllocator<double, pg::Slab>>, "rebind");
+  using Rebound = std::allocator_traits<pg::StdAllocator<int, pg::Pool>>::rebind_alloc<double>;
+  static_assert(std::is_same_v<Rebound, pg::StdAllocator<double, pg::Pool>>, "rebind");
 }

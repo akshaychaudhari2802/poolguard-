@@ -9,7 +9,6 @@
 #include <poolguard/detail/field_hooks.hpp>
 #include <poolguard/field.hpp>
 #include <poolguard/pool.hpp>
-#include <poolguard/slab.hpp>
 #include <poolguard/synchronized.hpp>
 #include <thread>
 #include <vector>
@@ -211,19 +210,6 @@ TEST(Field, OwnsGuarded) {
   EXPECT_TRUE(pool.owns(g));
   EXPECT_FALSE(other.owns(g));
   pool.deallocate(g, 48);
-}
-
-TEST(Field, SlabPassesRate) {
-  FIELD_ONLY();
-  pg::SlabOptions o;
-  o.sample_every = 1;
-  pg::Slab slab(o);
-  void* small = slab.allocate(100);
-  void* large = slab.allocate(5000);
-  EXPECT_TRUE(pg::detail::field_owns(small));
-  EXPECT_FALSE(pg::detail::field_owns(large));
-  slab.deallocate(small, 100);
-  slab.deallocate(large, 5000);
 }
 
 TEST(Field, OtherSegvStillCrashes) {

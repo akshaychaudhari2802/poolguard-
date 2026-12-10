@@ -57,7 +57,6 @@ class Pool {
     unsigned char* base;
     std::size_t bytes;
   };
-  friend class Slab;  // Slab forwards its own caller's address to the size-class pools
   // Private helpers. `caller` is the return address of the public entry point, so reports start
   // at the user's call site.
   void* allocate_from(std::size_t size, std::size_t align, const void* caller) noexcept;

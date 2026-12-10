@@ -43,8 +43,6 @@ pg_test(test_upstream test_upstream.cpp test_main.cpp)
 pg_test(test_stack test_stack.cpp test_main.cpp)
 pg_test(test_registry test_registry.cpp test_main.cpp)
 pg_test(test_pool test_pool.cpp test_main.cpp)
-pg_test(test_arena test_arena.cpp test_main.cpp)
-pg_test(test_slab test_slab.cpp test_main.cpp)
 pg_test(test_adapters test_adapters.cpp test_main.cpp)
 pg_test(test_synchronized test_synchronized.cpp test_main.cpp)
 pg_test(test_hardened test_hardened.cpp test_main.cpp)
@@ -59,7 +57,7 @@ pg_test(test_field test_field.cpp)   # has its own main: it enables field mode f
 
 # The bug zoo: planted bugs that ASan + poolguard must catch (asan preset only).
 if(_pg_asan)
-  add_executable(zoo_tests zoo/zoo_main.cpp zoo/zoo_pool.cpp zoo/zoo_arena.cpp zoo/zoo_slab.cpp)
+  add_executable(zoo_tests zoo/zoo_main.cpp zoo/zoo_pool.cpp)
   poolguard_exe_options(zoo_tests)
   target_include_directories(zoo_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(zoo_tests PRIVATE GTest::gtest)

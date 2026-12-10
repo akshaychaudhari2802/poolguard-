@@ -6,7 +6,6 @@
 #include <limits>
 #include <poolguard/hardening.hpp>
 #include <poolguard/pool.hpp>
-#include <poolguard/slab.hpp>
 #include <string>
 #include <vector>
 
@@ -215,23 +214,6 @@ TEST(HardenedSites, OffMeansNoSites) {
   EXPECT_EQ(g_last.alloc_site, nullptr);
   EXPECT_EQ(g_last.first_free_site, nullptr);
   EXPECT_EQ(g_last.freed_at, nullptr);
-}
-
-TEST(HardenedSites, SlabPassesItOn) {
-  PG_ONLY_FAST();
-  const Observe observe;
-  pg::SlabOptions o;
-  o.hardened = true;
-  o.track_sites = true;
-  pg::Slab slab(o);
-  void* p = h::slab_make(slab);
-  h::slab_cancel(slab, p);
-  h::slab_expire(slab, p);
-  ASSERT_EQ(g_reports, 1);
-  EXPECT_STREQ(g_last.pool_name, "slab/64");
-  EXPECT_TRUE(IsIn(g_last.alloc_site, "slab_make"));
-  EXPECT_TRUE(IsIn(g_last.first_free_site, "slab_cancel"));
-  EXPECT_TRUE(IsIn(g_last.freed_at, "slab_expire"));
 }
 
 // Sites stay right as the pool grows: the tag table grows with every chunk.

@@ -5,7 +5,6 @@
 #include <atomic>
 #include <poolguard/hardening.hpp>
 #include <poolguard/pool.hpp>
-#include <poolguard/slab.hpp>
 #include <set>
 #include <vector>
 
@@ -122,19 +121,6 @@ TEST(Hardened, ObserveDropsBadFree) {
   }
   EXPECT_EQ(pool.live_blocks(), 0U);
   EXPECT_EQ(g_seen.load(), 3);  // valid frees never count
-}
-
-TEST(Hardened, SlabWrongSize) {
-  PG_ONLY_FAST();
-  EXPECT_DEATH(
-      {
-        pg::SlabOptions o;
-        o.hardened = true;
-        pg::Slab slab(o);
-        void* p = slab.allocate(64);
-        slab.deallocate(p, 200);  // routed to the 256-byte pool, which does not own it
-      },
-      "which pool 'slab/256' does not own \\(wrong pool or wrong size\\?\\)");
 }
 
 TEST(Hardened, OffIsUnchanged) {
