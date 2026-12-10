@@ -1,11 +1,6 @@
 add_executable(example_list example_list.cpp)
 poolguard_exe_options(example_list)
 
-add_executable(example_c example_c.c)
-poolguard_exe_options(example_c)
-set_target_properties(example_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
-                                           LINKER_LANGUAGE CXX)
-
 add_executable(hardened_demo hardened_demo.cpp)
 poolguard_exe_options(hardened_demo)
 
@@ -22,7 +17,6 @@ endif()
 
 if(POOLGUARD_BUILD_TESTS)
   add_test(NAME example.list COMMAND example_list)
-  add_test(NAME example.c COMMAND example_c)
   if(NOT _pg_checked)
     # Release, hardening off: a double free hands the same block to two owners.
     add_test(NAME hardened_demo.off COMMAND hardened_demo off)

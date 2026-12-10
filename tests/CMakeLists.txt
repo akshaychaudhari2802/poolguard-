@@ -48,7 +48,6 @@ pg_test(test_slab test_slab.cpp test_main.cpp)
 pg_test(test_adapters test_adapters.cpp test_main.cpp)
 pg_test(test_synchronized test_synchronized.cpp test_main.cpp)
 pg_test(test_realtime test_realtime.cpp test_main.cpp)
-pg_test(test_c_api_misuse test_c_api_misuse.cpp test_main.cpp)
 pg_test(test_hardened test_hardened.cpp test_main.cpp)
 pg_test(test_hardened_sites test_hardened_sites.cpp sites_helpers.cpp test_main.cpp)
 # Call sites must stay real calls (not tail calls) so each recorded site lies in the helper that
@@ -64,13 +63,6 @@ if(NOT _pg_checked AND CMAKE_BUILD_TYPE STREQUAL "Release")
   pg_test(test_realtime_no_heap test_realtime_no_heap.cpp test_main.cpp)
 endif()
 
-# The C API test is a plain C11 program.
-add_executable(test_c_api test_c_api.c)
-poolguard_exe_options(test_c_api)
-set_target_properties(test_c_api PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
-                                            LINKER_LANGUAGE CXX)
-add_test(NAME test_c_api COMMAND test_c_api)
-
 # The bug zoo: planted bugs that ASan + poolguard must catch (asan preset only).
 if(_pg_asan)
   add_executable(zoo_tests zoo/zoo_main.cpp zoo/zoo_pool.cpp zoo/zoo_arena.cpp zoo/zoo_slab.cpp)
@@ -84,7 +76,7 @@ endif()
 # Valgrind preset: every unit-test executable again under memcheck, plus one planted bug.
 if(_pg_valgrind)
   find_program(POOLGUARD_VALGRIND_EXE valgrind REQUIRED)
-  foreach(_t ${POOLGUARD_UNIT_TESTS} test_c_api)
+  foreach(_t ${POOLGUARD_UNIT_TESTS})
     # Death tests re-execute the binary natively; Sync.ManyThreads is covered by the tsan preset
     # (memcheck serialises threads and would take minutes).
     add_test(NAME valgrind.${_t}
