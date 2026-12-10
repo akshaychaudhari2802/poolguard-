@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <poolguard/config.hpp>
 
 #if defined(__has_include)
 #if __has_include(<unistd.h>)

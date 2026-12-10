@@ -1,5 +1,4 @@
-// Hardened release mode (M10). Runs in fast (release) builds; checked builds force the option off
-// (they already catch these bugs with full reports), so every test skips there.
+// Hardened mode (M10): double, foreign and interior frees are caught on every call.
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -8,7 +7,6 @@
 #include <set>
 #include <vector>
 
-#include "test_util.hpp"
 
 namespace pg = poolguard;
 
@@ -52,7 +50,6 @@ class ObserveScope {
 }  // namespace
 
 TEST(Hardened, DoubleFreeTraps) {
-  PG_ONLY_FAST();
   EXPECT_DEATH(
       {
         pg::Pool pool(hardened_orders());
@@ -64,7 +61,6 @@ TEST(Hardened, DoubleFreeTraps) {
 }
 
 TEST(Hardened, InteriorPointerTraps) {
-  PG_ONLY_FAST();
   EXPECT_DEATH(
       {
         pg::Pool pool(hardened_orders());
@@ -75,7 +71,6 @@ TEST(Hardened, InteriorPointerTraps) {
 }
 
 TEST(Hardened, NotOwnedTraps) {
-  PG_ONLY_FAST();
   EXPECT_DEATH(
       {
         pg::Pool pool(hardened_orders());
@@ -95,7 +90,6 @@ TEST(Hardened, NotOwnedTraps) {
 }
 
 TEST(Hardened, ObserveDropsBadFree) {
-  PG_ONLY_FAST();
   const ObserveScope observe;
   pg::Pool pool(hardened_orders());
   const std::uint64_t before = pg::hardening_violations();
@@ -124,7 +118,6 @@ TEST(Hardened, ObserveDropsBadFree) {
 }
 
 TEST(Hardened, OffIsUnchanged) {
-  PG_ONLY_FAST();
   const std::uint64_t before = pg::hardening_violations();
   pg::Pool pool(hardened_orders(false));
   void* first = pool.allocate(48);
@@ -141,7 +134,6 @@ TEST(Hardened, OffIsUnchanged) {
 // Extras: no false positives across many chunks (sorted index, ordinals, bit words), and the
 // O(log chunks) owns() agrees with the pool's contents.
 TEST(Hardened, ManyChunksNoFalsePositives) {
-  PG_ONLY_FAST();
   const ObserveScope observe;  // a false positive would be counted, not fatal
   pg::Pool pool(hardened_orders());
   std::vector<void*> ps;
@@ -166,17 +158,4 @@ TEST(Hardened, ManyChunksNoFalsePositives) {
   }
   EXPECT_EQ(g_seen.load(), 0);
   EXPECT_EQ(pool.live_blocks(), 0U);
-}
-
-TEST(Hardened, CheckedBuildsIgnoreTheFlag) {
-  PG_ONLY_CHECKED();
-  // Checked mode already reports a double free (with stacks) through the registry.
-  EXPECT_DEATH(
-      {
-        pg::Pool pool(hardened_orders());
-        void* p = pool.allocate(48);
-        pool.deallocate(p, 48);
-        pool.deallocate(p, 48);
-      },
-      "poolguard: double free of");
 }

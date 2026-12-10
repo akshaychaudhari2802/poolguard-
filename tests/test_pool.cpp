@@ -5,11 +5,9 @@
 #include <poolguard/pool.hpp>
 #include <set>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 #include "guard/poison.hpp"
-#include "test_util.hpp"
 
 namespace pg = poolguard;
 
@@ -114,34 +112,11 @@ TEST(Pool, LiveCount) {
 }
 
 TEST(Pool, LifoReuse) {
-  PG_ONLY_FAST();
   pg::Pool pool(opts64());
   void* p = pool.allocate(64);
   pool.deallocate(p, 64);
   void* q = pool.allocate(64);
   EXPECT_EQ(q, p);
-  pool.deallocate(q, 64);
-}
-
-TEST(Pool, QuarantineDelays) {
-  PG_ONLY_CHECKED();
-  pg::PoolOptions o = opts64();
-  o.quarantine_bytes = std::size_t{4} * 64;
-  pg::Pool pool(o);
-  void* p = pool.allocate(64);
-  pool.deallocate(p, 64);
-  void* q = pool.allocate(64);
-  EXPECT_NE(q, p);
-  void* a = pool.allocate(64);
-  void* b = pool.allocate(64);
-  void* c = pool.allocate(64);
-  void* d = pool.allocate(64);
-  for (void* x : {a, b, c, d}) {
-    pool.deallocate(x, 64);
-  }
-  void* next = pool.allocate(64);
-  EXPECT_EQ(next, p);
-  pool.deallocate(next, 64);
   pool.deallocate(q, 64);
 }
 
@@ -158,25 +133,6 @@ TEST(Pool, MaxChunks) {
   EXPECT_EQ(pool.try_allocate(64), nullptr);
   EXPECT_THROW((void)pool.allocate(64), std::bad_alloc);
   EXPECT_EQ(pool.capacity_blocks(), 4U);
-  for (void* p : ps) {
-    pool.deallocate(p, 64);
-  }
-}
-
-TEST(Pool, FullReusesQuarantine) {
-  PG_ONLY_CHECKED();
-  pg::PoolOptions o = opts64();
-  o.max_chunks = 1;
-  o.blocks_per_chunk = 4;
-  pg::Pool pool(o);
-  std::vector<void*> ps;
-  for (int i = 0; i < 4; ++i) {
-    ps.push_back(pool.allocate(64));
-  }
-  pool.deallocate(ps[1], 64);
-  void* again = pool.try_allocate(64);
-  EXPECT_EQ(again, ps[1]);
-  ps[1] = again;
   for (void* p : ps) {
     pool.deallocate(p, 64);
   }
@@ -236,106 +192,47 @@ TEST(Pool, Invariants) {
   EXPECT_EQ(pool.live_blocks(), 150U);
   EXPECT_GE(pool.capacity_blocks(), 300U);
   for (std::size_t i = 1; i < ps.size(); i += 2) {
-    EXPECT_FALSE(pg::detail::any_poisoned(ps[i], 40));  // live: exactly [p, p + 40) is usable
-    if (POOLGUARD_ASAN) {
-      EXPECT_TRUE(pg::detail::any_poisoned(static_cast<char*>(ps[i]) + 40, 1));
-    }
-  }
-  for (std::size_t i = 0; i < ps.size(); i += 2) {
-    if (POOLGUARD_ASAN) {
-      EXPECT_TRUE(pg::detail::any_poisoned(ps[i], 1));  // freed: poisoned
-    }
-  }
-  for (std::size_t i = 1; i < ps.size(); i += 2) {
     pool.deallocate(ps[i], 40);
   }
   EXPECT_EQ(pool.live_blocks(), 0U);
-  pool.release_quarantine();
 }
 
-TEST(Pool, PoisonState) {
-  PG_ONLY_ASAN();
+// AddressSanitizer builds (asan preset): free memory and the unused tail of a block are poisoned,
+// so ASan reports a use after free or an overflow inside the pool.
+#if POOLGUARD_ASAN
+namespace {
+bool poisoned(const void* p, std::size_t n) {
+  return __asan_region_is_poisoned(const_cast<void*>(p), n) != nullptr;
+}
+}  // namespace
+
+TEST(PoolAsan, PoisonState) {
   pg::Pool pool(opts64());
   void* p = pool.allocate(40);
-  EXPECT_FALSE(pg::detail::any_poisoned(p, 40));
-  EXPECT_TRUE(pg::detail::any_poisoned(static_cast<char*>(p) + 40, 1));
+  EXPECT_FALSE(poisoned(p, 40));                         // live: exactly [p, p + 40) is usable
+  EXPECT_TRUE(poisoned(static_cast<char*>(p) + 40, 1));  // the rest of the block is not
   pool.deallocate(p, 40);
-  EXPECT_TRUE(pg::detail::any_poisoned(p, 1));
+  EXPECT_TRUE(poisoned(p, 1));  // freed: poisoned
 }
 
-TEST(Pool, LeakReport) {
-  PG_ONLY_CHECKED();
-  const pgtest::CaptureReports cap;
-  {
-    pg::Pool pool(opts64("leaky"));
-    (void)pool.allocate(40);
-    (void)pool.allocate(40);
-  }
-  EXPECT_NE(cap.text().find("pool 'leaky' destroyed with 2 live block(s)"), std::string::npos)
-      << cap.text();
-}
-
-// The first frame of a recorded stack is the caller of allocate (not poolguard internals), even
-// when allocate is reached through an adapter-free direct call.
-__attribute__((noinline)) void* pg_leak_here(pg::Pool& pool) { return pool.allocate(40); }
-
-TEST(Pool, StackStartsAtCaller) {
-  PG_ONLY_CHECKED();
-  const pgtest::CaptureReports cap;
-  {
-    pg::Pool pool(opts64("frames"));
-    (void)pg_leak_here(pool);
-  }
-  const std::string& t = cap.text();
-  const std::size_t at = t.find("allocated at:\n    #0 ");
-  ASSERT_NE(at, std::string::npos) << t;
-  const std::string first = t.substr(at, t.find('\n', at + 20) - at);
-  EXPECT_NE(first.find("pg_leak_here"), std::string::npos) << t;
-}
-
-TEST(Pool, DoubleFreeDies) {
-  PG_ONLY_CHECKED();
+TEST(PoolAsan, UseAfterFree) {
   EXPECT_DEATH(
       {
-        pg::Pool pool(opts64("orders"));
-        void* p = pool.allocate(40);
-        pool.deallocate(p, 40);
-        pool.deallocate(p, 40);
+        pg::Pool pool(opts64());
+        volatile char* v = static_cast<char*>(pool.allocate(48));
+        pool.deallocate(const_cast<char*>(v), 48);
+        v[0] = 1;
       },
-      "poolguard: double free of 0x[0-9a-f]+ \\(size 40\\) in pool 'orders'.*first freed at.*freed "
-      "again at");
+      "use-after-poison");
 }
 
-TEST(Pool, ForeignDies) {
-  PG_ONLY_CHECKED();
+TEST(PoolAsan, Overflow) {
   EXPECT_DEATH(
       {
-        pg::Pool pool(opts64("orders"));
-        int local = 0;
-        pool.deallocate(&local, sizeof local);
+        pg::Pool pool(opts64());
+        volatile char* v = static_cast<char*>(pool.allocate(40));
+        v[40] = 1;
       },
-      "was not allocated by pool");
+      "use-after-poison");
 }
-
-TEST(Pool, WrongPoolSaysWhichOwner) {
-  PG_ONLY_CHECKED();
-  EXPECT_DEATH(
-      {
-        pg::Pool a(opts64("a"));
-        pg::Pool b(opts64("b"));
-        void* p = a.allocate(40);
-        b.deallocate(p, 40);
-      },
-      "was not allocated by pool 'b'.*it belongs to pool 'a'");
-}
-
-TEST(Pool, SizeMismatchDies) {
-  PG_ONLY_CHECKED();
-  EXPECT_DEATH(
-      {
-        pg::Pool pool(opts64("orders"));
-        void* p = pool.allocate(40);
-        pool.deallocate(p, 48);
-      },
-      "size mismatch");
-}
+#endif

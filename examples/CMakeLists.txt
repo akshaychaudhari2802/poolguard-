@@ -14,29 +14,27 @@ endif()
 
 if(POOLGUARD_BUILD_TESTS)
   add_test(NAME example.list COMMAND example_list)
-  if(NOT _pg_checked)
-    # Release, hardening off: a double free hands the same block to two owners.
-    add_test(NAME hardened_demo.off COMMAND hardened_demo off)
-    set_tests_properties(hardened_demo.off PROPERTIES
-      PASS_REGULAR_EXPRESSION "the same block: one block, two owners")
-    # Hardening on: one line at the second free, then a trap (SIGILL on x86-64, SIGTRAP on ARM64).
-    add_test(NAME hardened_demo.on
-      COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:hardened_demo> -DPG_ARGS=on
-        "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
-        "-DPG_REGEX=freed a\n.*poolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'"
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
-    # Call-site provenance (M13): the same one line without track_sites; with it, the three sites.
-    # "One line": what follows the report is not an indented site line. It is nothing natively,
-    # and qemu-user's own note about the trap under the ARM64 emulator.
-    add_test(NAME provenance_demo.before
-      COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:provenance_demo> -DPG_ARGS=before
-        "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
-        "-DPG_REGEX=cancelled order 42\npoolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'\n([^ ]|$)"
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
-    add_test(NAME provenance_demo.after
-      COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:provenance_demo> -DPG_ARGS=after
-        "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
-        "-DPG_REGEX=in pool 'orders'\n  allocated at:\n[^\n]*make_order[^\n]*\n  first freed at:\n[^\n]*cancel_order[^\n]*\n  freed again at:\n[^\n]*expire_order"
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
-  endif()
+  # Hardening off: a double free hands the same block to two owners.
+  add_test(NAME hardened_demo.off COMMAND hardened_demo off)
+  set_tests_properties(hardened_demo.off PROPERTIES
+    PASS_REGULAR_EXPRESSION "the same block: one block, two owners")
+  # Hardening on: one line at the second free, then a trap (SIGILL on x86-64, SIGTRAP on ARM64).
+  add_test(NAME hardened_demo.on
+    COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:hardened_demo> -DPG_ARGS=on
+      "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
+      "-DPG_REGEX=freed a\n.*poolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
+  # Call-site provenance (M13): the same one line without track_sites; with it, the three sites.
+  # "One line": what follows the report is not an indented site line. It is nothing natively,
+  # and qemu-user's own note about the trap under the ARM64 emulator.
+  add_test(NAME provenance_demo.before
+    COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:provenance_demo> -DPG_ARGS=before
+      "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
+      "-DPG_REGEX=cancelled order 42\npoolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'\n([^ ]|$)"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
+  add_test(NAME provenance_demo.after
+    COMMAND ${CMAKE_COMMAND} -DPG_EXE=$<TARGET_FILE:provenance_demo> -DPG_ARGS=after
+      "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
+      "-DPG_REGEX=in pool 'orders'\n  allocated at:\n[^\n]*make_order[^\n]*\n  first freed at:\n[^\n]*cancel_order[^\n]*\n  freed again at:\n[^\n]*expire_order"
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
 endif()

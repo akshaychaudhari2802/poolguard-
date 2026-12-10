@@ -1,6 +1,5 @@
 #pragma once
 #include <cstddef>
-#include <poolguard/config.hpp>
 
 namespace poolguard {
 

@@ -4,21 +4,35 @@
 #include <poolguard/hardening.hpp>
 
 #include "guard/sigsafe_text.hpp"
-#include "guard/stack.hpp"
+
+#if __has_include(<execinfo.h>)
+#include <execinfo.h>  // backtrace_symbols_fd (glibc, macOS)
+#define POOLGUARD_HAVE_EXECINFO 1
+#else
+#define POOLGUARD_HAVE_EXECINFO 0
+#endif
 
 namespace poolguard {
 namespace {
 
 constexpr int kStderrFd = 2;
 
-// A label line, then one frame (M13), without malloc: "(no stack available)" for an unknown site.
+void write_text(const char* s) noexcept { detail::write_raw(kStderrFd, s, std::strlen(s)); }
+
+// A label line, then the call site's symbol (M13), without malloc. backtrace_symbols_fd prints
+// "./prog(make_order+0x1f) [0x55d...]" and a newline.
 void write_site(const char* label, const void* site) noexcept {
-  detail::write_raw(kStderrFd, label, std::strlen(label));
-  detail::StackTrace st;
-  st.depth = site != nullptr ? 1 : 0;
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): backtrace_symbols_fd only reads it
-  st.frames[0] = const_cast<void*>(site);
-  detail::write_stack_fd(st, kStderrFd);
+  write_text(label);
+#if POOLGUARD_HAVE_EXECINFO
+  if (site != nullptr) {
+    write_text("    ");
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): backtrace_symbols_fd only reads it
+    void* frame = const_cast<void*>(site);
+    backtrace_symbols_fd(&frame, 1, kStderrFd);
+    return;
+  }
+#endif
+  write_text("    (unknown)\n");
 }
 
 // The built-in handler: one line on stderr, built without malloc or stdio (it may run on a

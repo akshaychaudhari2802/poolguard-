@@ -11,7 +11,6 @@
 
 #include "guard/sites.hpp"
 #include "sites_helpers.hpp"
-#include "test_util.hpp"
 
 namespace pg = poolguard;
 namespace h = sites_helpers;
@@ -111,7 +110,6 @@ TEST(SiteTags, BasesAtTheEnds) {
 
 // The demo's bug: allocated in make_order, freed by cancel_order, freed again by expire_order.
 TEST(HardenedSites, HandlerReceivesAllThreeSites) {
-  PG_ONLY_FAST();
   const Observe observe;
   pg::Pool pool(tracked_orders());
   void* p = h::make_order(pool);
@@ -127,7 +125,6 @@ TEST(HardenedSites, HandlerReceivesAllThreeSites) {
 
 // The block was reused in between: the report describes its latest lifetime.
 TEST(HardenedSites, LatestLifetimeWins) {
-  PG_ONLY_FAST();
   const Observe observe;
   pg::Pool pool(tracked_orders());
   void* p = h::make_order(pool);
@@ -144,7 +141,6 @@ TEST(HardenedSites, LatestLifetimeWins) {
 
 // A dropped bad free records nothing, so a later report still names the real first free.
 TEST(HardenedSites, ObserveKeepsTheFirstFree) {
-  PG_ONLY_FAST();
   const Observe observe;
   pg::Pool pool(tracked_orders());
   void* p = h::make_order(pool);
@@ -157,7 +153,6 @@ TEST(HardenedSites, ObserveKeepsTheFirstFree) {
 }
 
 TEST(HardenedSites, InteriorFreeNamesTheBlock) {
-  PG_ONLY_FAST();
   const Observe observe;
   pg::Pool pool(tracked_orders());
   void* other = h::make_quote(pool);  // slot 0, from another allocation site
@@ -174,7 +169,6 @@ TEST(HardenedSites, InteriorFreeNamesTheBlock) {
 }
 
 TEST(HardenedSites, ForeignFreeHasOnlyFreedAt) {
-  PG_ONLY_FAST();
   const Observe observe;
   pg::Pool pool(tracked_orders());
   int local = 0;
@@ -188,7 +182,6 @@ TEST(HardenedSites, ForeignFreeHasOnlyFreedAt) {
 
 // A slot never handed out reads as free, so freeing it is a double free with no earlier sites.
 TEST(HardenedSites, NeverAllocatedSlotHasNoSites) {
-  PG_ONLY_FAST();
   const Observe observe;
   pg::Pool pool(tracked_orders());
   void* p = h::make_order(pool);             // slot 0 of the first chunk
@@ -203,7 +196,6 @@ TEST(HardenedSites, NeverAllocatedSlotHasNoSites) {
 }
 
 TEST(HardenedSites, OffMeansNoSites) {
-  PG_ONLY_FAST();
   const Observe observe;
   pg::Pool pool(tracked_orders(false));
   void* p = h::make_order(pool);
@@ -218,7 +210,6 @@ TEST(HardenedSites, OffMeansNoSites) {
 
 // Sites stay right as the pool grows: the tag table grows with every chunk.
 TEST(HardenedSites, ManyChunks) {
-  PG_ONLY_FAST();
   const Observe observe;
   pg::Pool pool(tracked_orders());
   std::vector<void*> ps;
@@ -240,7 +231,6 @@ TEST(HardenedSites, ManyChunks) {
 
 // The built-in message (enforce mode): the usual line, then one frame per site.
 TEST(HardenedSites, DefaultReportNamesTheSites) {
-  PG_ONLY_FAST();
   EXPECT_DEATH(
       {
         pg::Pool pool(tracked_orders());
@@ -249,30 +239,29 @@ TEST(HardenedSites, DefaultReportNamesTheSites) {
         h::expire_order(pool, p);
       },
       "poolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'\n"
-      "  allocated at:\n    #0 [^\n]*make_order[^\n]*\n"
-      "  first freed at:\n    #0 [^\n]*cancel_order[^\n]*\n"
-      "  freed again at:\n    #0 [^\n]*expire_order");
+      "  allocated at:\n    [^\n]*make_order[^\n]*\n"
+      "  first freed at:\n    [^\n]*cancel_order[^\n]*\n"
+      "  freed again at:\n    [^\n]*expire_order");
   EXPECT_DEATH(
       {
         pg::Pool pool(tracked_orders());
         h::free_inside(pool, h::make_order(pool));
       },
       "points inside a block of pool 'orders'\n"
-      "  allocated at:\n    #0 [^\n]*make_order[^\n]*\n"
-      "  freed at:\n    #0 [^\n]*free_inside");
+      "  allocated at:\n    [^\n]*make_order[^\n]*\n"
+      "  freed at:\n    [^\n]*free_inside");
   EXPECT_DEATH(
       {
         pg::Pool pool(tracked_orders());
         int local = 0;
         h::cancel_order(pool, &local);
       },
-      "does not own \\(wrong pool or wrong size\\?\\)\n  freed at:\n    #0 [^\n]*cancel_order");
+      "does not own \\(wrong pool or wrong size\\?\\)\n  freed at:\n    [^\n]*cancel_order");
 }
 
 // Without track_sites the message stays one line: what follows it is not an indented site line
 // (nothing natively; qemu-user's own note about the trap under the ARM64 emulator).
 TEST(HardenedSites, DefaultReportWithoutTrackingIsOneLine) {
-  PG_ONLY_FAST();
   EXPECT_DEATH(
       {
         pg::Pool pool(tracked_orders(false));

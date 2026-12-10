@@ -1,7 +1,6 @@
 #pragma once
 #include <cstddef>
 #include <mutex>
-#include <poolguard/config.hpp>
 #include <poolguard/status.hpp>
 #include <utility>
 

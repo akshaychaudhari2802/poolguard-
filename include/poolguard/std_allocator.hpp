@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <limits>
 #include <new>
-#include <poolguard/config.hpp>
 #include <type_traits>
 
 namespace poolguard {

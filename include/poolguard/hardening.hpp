@@ -2,7 +2,6 @@
 // Hardened release mode: catches double free, foreign free and interior free on every call, in
 // fast (release) builds, with C++26-contracts-style enforce/observe behaviour.
 #include <cstdint>
-#include <poolguard/config.hpp>
 
 namespace poolguard {
 

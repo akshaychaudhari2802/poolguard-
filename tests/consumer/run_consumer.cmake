@@ -9,7 +9,7 @@ if(NOT rc EQUAL 0)
 endif()
 execute_process(COMMAND ${CMAKE_COMMAND} -S "${PG_CONSUMER_SRC}" -B "${PG_WORK_DIR}/build"
                         -G "${PG_GENERATOR}" -DCMAKE_BUILD_TYPE=${PG_BUILD_TYPE}
-                        -DCMAKE_C_COMPILER=${PG_C_COMPILER} -DCMAKE_CXX_COMPILER=${PG_CXX_COMPILER}
+                        -DCMAKE_CXX_COMPILER=${PG_CXX_COMPILER}
                         "-DCMAKE_CXX_FLAGS=${PG_CXX_FLAGS}"
                         "-DCMAKE_EXE_LINKER_FLAGS=${PG_EXE_LINKER_FLAGS}"
                         "-DCMAKE_PREFIX_PATH=${_prefix}"

@@ -1,7 +1,5 @@
 #pragma once
 #include <cstdint>
-#include <poolguard/config.hpp>
-#include <poolguard/detail/quarantine.hpp>
 #include <poolguard/hardening.hpp>
 #include <poolguard/status.hpp>
 #include <poolguard/upstream.hpp>
@@ -16,14 +14,9 @@ struct PoolOptions {
   std::size_t max_chunks = 0;          // 0 = unlimited
   bool preallocate = false;      // carve max_chunks chunks (or 1 if unlimited) in the constructor
   Upstream* upstream = nullptr;  // nullptr = heap_upstream()
-  std::size_t quarantine_bytes =
-      64 * 1024;  // checked mode only; NOLINT(bugprone-implicit-widening-of-multiplication-result):
-                  // constant fits; 0 disables quarantine
-  std::size_t redzone = 16;      // checked mode only; rounded up to a multiple of 16
   const char* name = "pool";     // copied; shows in reports
-  // Hardened mode (M10): catch double, foreign and interior frees on every call. Fast builds only
-  // (checked builds already check everything). Default from CMake -DPOOLGUARD_HARDENED=ON.
-  bool hardened = POOLGUARD_HARDENED_DEFAULT != 0;
+  // Hardened mode (M10): catch double, foreign and interior frees on every call.
+  bool hardened = false;
   // Call-site provenance (M13), hardened pools only: remember where each block was last allocated
   // and freed (8 bytes per block) and name those sites in violation reports.
   bool track_sites = false;
@@ -36,7 +29,7 @@ class Pool {
   ~Pool();
   Pool(const Pool&) = delete;
   Pool& operator=(const Pool&) = delete;
-  Pool(Pool&&) = delete;  // the registry identifies blocks by owner
+  Pool(Pool&&) = delete;
   Pool& operator=(Pool&&) = delete;
 
   void* allocate(std::size_t size, std::size_t align = kMaxAlign);
@@ -48,7 +41,6 @@ class Pool {
   std::size_t block_size() const noexcept;
   std::size_t live_blocks() const noexcept;
   std::size_t capacity_blocks() const noexcept;  // chunks_.size() * blocks_per_chunk
-  void release_quarantine() noexcept;  // checked mode: quarantined slots become free; fast: no-op
 
  private:
   struct Chunk {
@@ -75,8 +67,6 @@ class Pool {
   void release_all() noexcept;      // private helper: returns every chunk to upstream
   std::size_t block_size_;
   std::size_t slot_user_;  // align_up(block_size_, kMaxAlign)
-  std::size_t redzone_;    // 0 in fast mode
-  std::size_t stride_;     // redzone_ + slot_user_ + redzone_
   std::size_t blocks_per_chunk_;
   std::size_t max_chunks_;
   Upstream* upstream_;
@@ -89,7 +79,7 @@ class Pool {
     std::uintptr_t begin, end;
     std::uint32_t ordinal;
   };
-  bool hardened_ = false;                 // forced to false in checked builds
+  bool hardened_ = false;
   bool track_sites_ = false;              // M13: hardened_ && PoolOptions::track_sites
   std::vector<ChunkRef> sorted_chunks_;   // sorted by begin; grown inside add_chunk's try block
   std::vector<std::uint64_t> live_bits_;  // hardened only: 1 bit per slot, 1 = handed out
@@ -100,10 +90,6 @@ class Pool {
   static_assert(sizeof(SiteTags) == 8, "track_sites costs 8 bytes per block");
   std::uintptr_t site_base_ = 0;  // the first call site the pool saw; tags are relative to it
   std::vector<SiteTags> sites_;   // one per slot; grown inside add_chunk's try block
-#if POOLGUARD_CHECKED
-  std::uint32_t owner_id_ = 0;
-  detail::Quarantine quarantine_;
-#endif
 };
 
 }  // namespace poolguard

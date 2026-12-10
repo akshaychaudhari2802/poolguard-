@@ -7,7 +7,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04]
         cxx: [g++-13, clang++-18]
-        preset: [debug, asan, release, hardened]   # hardened: release with -DPOOLGUARD_HARDENED=ON
+        preset: [debug, asan, release]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

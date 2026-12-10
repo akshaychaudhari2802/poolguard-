@@ -37,8 +37,6 @@ endfunction()
 
 pg_test(test_smoke test_smoke.cpp test_main.cpp)
 pg_test(test_upstream test_upstream.cpp test_main.cpp)
-pg_test(test_stack test_stack.cpp test_main.cpp)
-pg_test(test_registry test_registry.cpp test_main.cpp)
 pg_test(test_pool test_pool.cpp test_main.cpp)
 pg_test(test_adapters test_adapters.cpp test_main.cpp)
 pg_test(test_synchronized test_synchronized.cpp test_main.cpp)
@@ -51,16 +49,6 @@ if(NOT MSVC)
 endif()
 target_link_libraries(test_hardened_sites PRIVATE ${CMAKE_DL_LIBS})
 
-# The bug zoo: planted bugs that ASan + poolguard must catch (asan preset only).
-if(_pg_asan)
-  add_executable(zoo_tests zoo/zoo_main.cpp zoo/zoo_pool.cpp)
-  poolguard_exe_options(zoo_tests)
-  target_include_directories(zoo_tests PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(zoo_tests PRIVATE GTest::gtest)
-  gtest_discover_tests(zoo_tests DISCOVERY_TIMEOUT 120 ${_pg_gtest_args}
-    PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0:halt_on_error=1")
-endif()
-
 # M11: a tiny external project can find_package(poolguard) against the install tree.
 add_test(NAME consumer.find_package
   COMMAND ${CMAKE_COMMAND}
@@ -69,7 +57,6 @@ add_test(NAME consumer.find_package
     -DPG_CONSUMER_SRC=${CMAKE_CURRENT_SOURCE_DIR}/consumer
     -DPG_GENERATOR=${CMAKE_GENERATOR}
     -DPG_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-    -DPG_C_COMPILER=${CMAKE_C_COMPILER}
     -DPG_CXX_COMPILER=${CMAKE_CXX_COMPILER}
     "-DPG_CXX_FLAGS=${CMAKE_CXX_FLAGS}"
     "-DPG_EXE_LINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}"
