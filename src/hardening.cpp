@@ -1,9 +1,6 @@
 #include <atomic>
-#include <cstdlib>
-#include <cstring>
+#include <cstdio>
 #include <poolguard/hardening.hpp>
-
-#include "guard/sigsafe_text.hpp"
 
 #if __has_include(<execinfo.h>)
 #include <execinfo.h>  // backtrace_symbols_fd (glibc, macOS)
@@ -15,105 +12,79 @@
 namespace poolguard {
 namespace {
 
-constexpr int kStderrFd = 2;
-
-void write_text(const char* s) noexcept { detail::write_raw(kStderrFd, s, std::strlen(s)); }
-
-// A label line, then the call site's symbol (M13), without malloc. backtrace_symbols_fd prints
-// "./prog(make_order+0x1f) [0x55d...]" and a newline.
-void write_site(const char* label, const void* site) noexcept {
-  write_text(label);
+// Prints a label line, then the function that holds the code address `site`, for example
+// "    ./prog(make_order+0x1f) [0x55d...]".
+void print_site(const char* label, const void* site) {
+  (void)std::fputs(label, stderr);
 #if POOLGUARD_HAVE_EXECINFO
   if (site != nullptr) {
-    write_text("    ");
+    (void)std::fputs("    ", stderr);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): backtrace_symbols_fd only reads it
     void* frame = const_cast<void*>(site);
-    backtrace_symbols_fd(&frame, 1, kStderrFd);
+    backtrace_symbols_fd(&frame, 1, fileno(stderr));
     return;
   }
 #endif
-  write_text("    (unknown)\n");
+  (void)std::fputs("    (unknown)\n", stderr);
 }
 
-// The built-in handler: one line on stderr, built without malloc or stdio (it may run on a
-// corrupted heap, just before a trap).
+// The built-in handler: one line on stderr, then the call sites when the pool tracks them.
+// stderr is unbuffered, so the text is out before a trap.
 void default_handler(const ViolationInfo& v) noexcept {
-  detail::Buf b;
-  detail::append_str(&b, "poolguard hardened: ");
-  const auto at = reinterpret_cast<std::uintptr_t>(v.ptr);
   const char* pool = v.pool_name != nullptr ? v.pool_name : "?";
   switch (v.kind) {
     case Violation::kDoubleFree:
-      detail::append_str(&b, "double free of ");
-      detail::append_hex(&b, at);
-      detail::append_str(&b, " in pool '");
-      detail::append_str(&b, pool);
-      detail::append_str(&b, "'\n");
+      (void)std::fprintf(stderr, "poolguard hardened: double free of %p in pool '%s'\n", v.ptr,
+                         pool);
       break;
     case Violation::kInteriorPointer:
-      detail::append_str(&b, "free of ");
-      detail::append_hex(&b, at);
-      detail::append_str(&b, ", which points inside a block of pool '");
-      detail::append_str(&b, pool);
-      detail::append_str(&b, "'\n");
+      (void)std::fprintf(
+          stderr, "poolguard hardened: free of %p, which points inside a block of pool '%s'\n",
+          v.ptr, pool);
       break;
     case Violation::kNotOwned:
-      detail::append_str(&b, "free of ");
-      detail::append_hex(&b, at);
-      detail::append_str(&b, ", which pool '");
-      detail::append_str(&b, pool);
-      detail::append_str(&b, "' does not own (wrong pool or wrong size?)\n");
+      (void)std::fprintf(
+          stderr,
+          "poolguard hardened: free of %p, which pool '%s' does not own (wrong pool or "
+          "wrong size?)\n",
+          v.ptr, pool);
       break;
   }
-  detail::write_buf(kStderrFd, b);
-  if (v.freed_at != nullptr) {  // the pool tracks call sites (PoolOptions::track_sites)
-    if (v.kind != Violation::kNotOwned) {
-      write_site("  allocated at:\n", v.alloc_site);
-    }
-    if (v.kind == Violation::kDoubleFree) {
-      write_site("  first freed at:\n", v.first_free_site);
-    }
-    write_site(v.kind == Violation::kDoubleFree ? "  freed again at:\n" : "  freed at:\n",
-               v.freed_at);
+  if (v.freed_at == nullptr) {  // the pool does not track call sites
+    return;
   }
+  if (v.kind != Violation::kNotOwned) {
+    print_site("  allocated at:\n", v.alloc_site);
+  }
+  if (v.kind == Violation::kDoubleFree) {
+    print_site("  first freed at:\n", v.first_free_site);
+  }
+  print_site(v.kind == Violation::kDoubleFree ? "  freed again at:\n" : "  freed at:\n",
+             v.freed_at);
 }
 
-// Globals with trivial destructors only (atomics of scalars).
+// Process-wide settings. Atomics, so any thread may change them while pools are in use.
 std::atomic<HardeningMode> g_mode{HardeningMode::kEnforce};
 std::atomic<ViolationHandler> g_handler{&default_handler};
 std::atomic<std::uint64_t> g_violations{0};
 
-[[noreturn]] void trap() noexcept {
-#if defined(__GNUC__) || defined(__clang__)
-  __builtin_trap();  // SIGILL on x86-64, SIGTRAP on ARM64: stops at the bad free, core dump kept
-#else
-  std::abort();
-#endif
-}
-
 }  // namespace
 
-void set_hardening_mode(HardeningMode mode) noexcept {
-  g_mode.store(mode, std::memory_order_relaxed);
-}
+void set_hardening_mode(HardeningMode mode) noexcept { g_mode.store(mode); }
 
 void set_violation_handler(ViolationHandler handler) noexcept {
-  g_handler.store(handler != nullptr ? handler : &default_handler, std::memory_order_release);
+  g_handler.store(handler != nullptr ? handler : &default_handler);
 }
 
-std::uint64_t hardening_violations() noexcept {
-  return g_violations.load(std::memory_order_relaxed);
-}
+std::uint64_t hardening_violations() noexcept { return g_violations.load(); }
 
-namespace detail {
-
-void hardening_violate(const ViolationInfo& info) noexcept {
-  g_violations.fetch_add(1, std::memory_order_relaxed);
-  g_handler.load(std::memory_order_acquire)(info);
-  if (g_mode.load(std::memory_order_relaxed) == HardeningMode::kEnforce) {
-    trap();
+void detail::hardening_violate(const ViolationInfo& info) noexcept {
+  ++g_violations;
+  g_handler.load()(info);
+  if (g_mode.load() == HardeningMode::kEnforce) {
+    __builtin_trap();  // SIGILL on x86-64, SIGTRAP on ARM64: stops at the bad free, with a core
+                       // dump
   }
 }
 
-}  // namespace detail
 }  // namespace poolguard
