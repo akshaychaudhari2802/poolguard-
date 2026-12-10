@@ -22,7 +22,7 @@ if(POOLGUARD_BUILD_TESTS)
       "-DPG_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}" "-DPG_SIGNAL=Illegal|SIGILL|Trace|SIGTRAP"
       "-DPG_REGEX=freed a\n.*poolguard hardened: double free of 0x[0-9a-f]+ in pool 'orders'"
       -P ${CMAKE_CURRENT_SOURCE_DIR}/run_expect_crash.cmake)
-  # Call-site provenance (M13): the same one line without track_sites; with it, the three sites.
+  # Call sites: the same one line without track_sites; with it, the three sites.
   # "One line": what follows the report is not an indented site line. It is nothing natively,
   # and qemu-user's own note about the trap under the ARM64 emulator.
   add_test(NAME provenance_demo.before

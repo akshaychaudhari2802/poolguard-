@@ -1,4 +1,4 @@
-// Call-site provenance demo (M13): one double free in a hardened release build, reported without
+// Call-site demo: one double free in a hardened release build, reported without
 // and with track_sites. An order is cancelled, then its expiry timer frees it again.
 //
 //   provenance_demo before   hardened only: one line names the pool and the address

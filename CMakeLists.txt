@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(poolguard VERSION 0.2.0 LANGUAGES CXX)
+project(poolguard VERSION 0.3.0 LANGUAGES CXX)
 
 option(POOLGUARD_BUILD_TESTS "Build tests/" ${PROJECT_IS_TOP_LEVEL})
 option(POOLGUARD_BUILD_BENCH "Build bench/ (fetches Google Benchmark)" OFF)
