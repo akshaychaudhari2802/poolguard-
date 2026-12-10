@@ -8,7 +8,6 @@
 #include <memory_resource>
 #include <new>
 #include <numeric>
-#include <poolguard/field.hpp>
 #include <poolguard/pool.hpp>
 #include <poolguard/std_allocator.hpp>
 #include <random>
@@ -53,11 +52,10 @@ std::size_t arg_size(const benchmark::State& state) {
   return static_cast<std::size_t>(state.range(0));
 }
 
-pg::PoolOptions pool_opts(std::size_t size, std::size_t sample_every = 0) {
+pg::PoolOptions pool_opts(std::size_t size) {
   pg::PoolOptions o;
   o.block_size = size;
   o.blocks_per_chunk = kBatch;
-  o.sample_every = sample_every;
   o.hardened = false;  // BM_Pool stays unhardened even when built with -DPOOLGUARD_HARDENED=ON
   return o;
 }
@@ -112,14 +110,6 @@ void BM_PoolHardenedSites(benchmark::State& state) {  // BM_PoolHardened plus tr
       [&](void* p, std::size_t) { pool.deallocate(p, n); });
 }
 
-void BM_PoolSampled(benchmark::State& state) {  // field mode on, about 1 in 5000 guarded
-  const std::size_t n = arg_size(state);
-  pg::Pool pool(pool_opts(n, 5000));
-  batch(
-      state, [&](std::size_t) { return pool.allocate(n); },
-      [&](void* p, std::size_t) { pool.deallocate(p, n); });
-}
-
 void BM_PmrUnsyncPool(benchmark::State& state) {
   const std::size_t n = arg_size(state);
   std::pmr::unsynchronized_pool_resource mr;
@@ -158,18 +148,8 @@ BENCHMARK(BM_NaivePool)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_Pool)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolHardened)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PoolHardenedSites)->Arg(32)->Arg(64)->Arg(256);
-BENCHMARK(BM_PoolSampled)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_PmrUnsyncPool)->Arg(32)->Arg(64)->Arg(256);
 BENCHMARK(BM_ListStd);
 BENCHMARK(BM_ListPool);
 
-// Field mode is enabled for the whole run, so BM_Pool also pays the field_owns() check on every
-// free (the "compiled in, sample_every = 0" case the 5% rule is about).
-int main(int argc, char** argv) {
-  (void)pg::enable_field_mode();
-  benchmark::Initialize(&argc, argv);
-  if (benchmark::ReportUnrecognizedArguments(argc, argv)) return 1;
-  benchmark::RunSpecifiedBenchmarks();
-  benchmark::Shutdown();
-  return 0;
-}
+BENCHMARK_MAIN();

@@ -47,11 +47,6 @@ if(POOLGUARD_VALGRIND)
   endif()
   set(_pg_valgrind 1)
 endif()
-option(POOLGUARD_FIELD "Field mode: sampled guard pages (Linux only)" ON)
-set(_pg_field 0)
-if(POOLGUARD_FIELD AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  set(_pg_field 1)
-endif()
 # Hardened release mode (M10): only the default of PoolOptions/SlabOptions::hardened. It does not
 # change any class layout, and checked builds ignore it (they already check everything).
 option(POOLGUARD_HARDENED "Default PoolOptions::hardened to true (catch bad frees in release)" OFF)
@@ -62,7 +57,7 @@ endif()
 configure_file(include/poolguard/config.hpp.in
                ${PROJECT_BINARY_DIR}/include/poolguard/config.hpp @ONLY)
 message(STATUS "poolguard: checked=${_pg_checked} asan=${_pg_asan} "
-               "valgrind=${_pg_valgrind} field=${_pg_field} hardened-default=${_pg_hardened}")
+               "valgrind=${_pg_valgrind} hardened-default=${_pg_hardened}")
 
 # ---------------------------------------------------------------------------
 # Warnings (INTERFACE target, linked PRIVATE everywhere)
@@ -84,7 +79,7 @@ find_package(Threads REQUIRED)
 
 add_library(poolguard
   src/status.cpp src/upstream.cpp src/hardening.cpp src/pool.cpp
-  src/field.cpp src/guard/stack.cpp src/guard/registry.cpp
+  src/guard/stack.cpp src/guard/registry.cpp
   src/guard/report.cpp src/guard/asan_hook.cpp src/guard/mode_check.cpp)
 add_library(poolguard::poolguard ALIAS poolguard)
 target_compile_features(poolguard PUBLIC cxx_std_17)
@@ -104,7 +99,7 @@ endif()
 target_link_libraries(poolguard PUBLIC Threads::Threads PRIVATE poolguard_warnings)
 
 # Test and example executables get -rdynamic on Linux so that backtrace_symbols()
-# prints function names (field mode captures stacks in every build mode).
+# prints function names.
 function(poolguard_exe_options target)
   target_link_libraries(${target} PRIVATE poolguard::poolguard poolguard_warnings)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

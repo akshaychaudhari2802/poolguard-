@@ -31,10 +31,7 @@ function(pg_test name)
   poolguard_exe_options(${name})
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(${name} PRIVATE GTest::gtest)
-  # Under the tsan preset TSan would claim every SIGSEGV (exit 66); handle_segv=0 lets the default
-  # action happen, so field tests see poolguard's handler chain to SIG_DFL. Ignored elsewhere.
-  gtest_discover_tests(${name} DISCOVERY_TIMEOUT 120 ${_pg_gtest_args}
-                       PROPERTIES ENVIRONMENT "TSAN_OPTIONS=handle_segv=0")
+  gtest_discover_tests(${name} DISCOVERY_TIMEOUT 120 ${_pg_gtest_args})
   set(POOLGUARD_UNIT_TESTS ${POOLGUARD_UNIT_TESTS} ${name} PARENT_SCOPE)
 endfunction()
 
@@ -53,7 +50,6 @@ if(NOT MSVC)
   target_compile_options(test_hardened_sites PRIVATE -fno-optimize-sibling-calls)
 endif()
 target_link_libraries(test_hardened_sites PRIVATE ${CMAKE_DL_LIBS})
-pg_test(test_field test_field.cpp)   # has its own main: it enables field mode first
 
 # The bug zoo: planted bugs that ASan + poolguard must catch (asan preset only).
 if(_pg_asan)
@@ -73,7 +69,7 @@ if(_pg_valgrind)
     # (memcheck serialises threads and would take minutes).
     add_test(NAME valgrind.${_t}
       COMMAND ${POOLGUARD_VALGRIND_EXE} --error-exitcode=99 --leak-check=full --quiet
-              $<TARGET_FILE:${_t}> --gtest_filter=-Sync.ManyThreads:Field.Threads:Field.RateIsRoughlyRight)
+              $<TARGET_FILE:${_t}> --gtest_filter=-Sync.ManyThreads)
   endforeach()
   add_executable(zoo_valgrind_uaf zoo/zoo_valgrind_uaf.cpp)
   poolguard_exe_options(zoo_valgrind_uaf)

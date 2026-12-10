@@ -3,7 +3,6 @@
 #include <iterator>
 #include <limits>
 #include <new>
-#include <poolguard/detail/field_hooks.hpp>
 #include <poolguard/detail/math.hpp>
 #include <poolguard/pool.hpp>
 #include <stdexcept>
@@ -17,16 +16,6 @@
 
 namespace poolguard {
 namespace {
-
-// The splitmix64 finalizer: spreads the bits of a seed.
-std::uint64_t mix64(std::uint64_t x) noexcept {
-  x ^= x >> 30;
-  x *= 0xbf58476d1ce4e5b9ULL;
-  x ^= x >> 27;
-  x *= 0x94d049bb133111ebULL;
-  x ^= x >> 31;
-  return x;
-}
 
 const PoolOptions& validated(const PoolOptions& o) {
   if (o.block_size == 0 || o.blocks_per_chunk == 0) {
@@ -99,8 +88,6 @@ Pool::Pool(const PoolOptions& options)
 #endif
   detail::install_asan_hook();
   detail::vg_create_pool(this);
-  sample_rng_ = mix64(reinterpret_cast<std::uintptr_t>(this) ^ 0x9E3779B97F4A7C15ULL) | 1U;
-  set_sample_every(options.sample_every);
   if (options.preallocate) {
     const std::size_t n = max_chunks_ != 0 ? max_chunks_ : 1;
     for (std::size_t i = 0; i < n; ++i) {
@@ -119,7 +106,6 @@ Pool::~Pool() {
     reg.report_leaks(owner_id_);  // report, do not abort
   }
 #endif
-  detail::field_forget_owner(this);
   release_all();
 }
 
@@ -201,24 +187,14 @@ void* Pool::allocate_from(std::size_t size, std::size_t align, const void* calle
   if (s > block_size_) {
     return nullptr;
   }
-  const bool sample = sample_every_ != 0 && --sample_countdown_ == 0;
-  if (sample || free_.empty()) {
-    return allocate_slow(s, caller, sample);
+  if (free_.empty()) {
+    return allocate_slow(s, caller);
   }
   return pop_block(s, caller);
 }
 
-POOLGUARD_NOINLINE void* Pool::allocate_slow(std::size_t s, const void* caller,
-                                             bool sample) noexcept {
-  if (sample) {
-    sample_countdown_ = next_gap();
-    if (void* g = detail::field_allocate(s, this, name_.c_str(), caller)) {
-      ++live_;
-      return g;
-    }
-    // field mode off or every slot live: fall through to the normal path
-  }
-  if (free_.empty() && !add_chunk()) {
+POOLGUARD_NOINLINE void* Pool::allocate_slow(std::size_t s, const void* caller) noexcept {
+  if (!add_chunk()) {
 #if POOLGUARD_CHECKED
     if (void* q = quarantine_.pop_oldest()) {
       free_.push_back(q);  // reuse the oldest before failing
@@ -260,12 +236,6 @@ void Pool::deallocate_from(void* p, std::size_t size, const void* caller) noexce
   if (p == nullptr) {
     return;
   }
-  const std::size_t s = (size == 0) ? 1 : size;
-  if (detail::field_owns(p)) {  // BEFORE any registry check: sampled blocks are not registered
-    detail::field_deallocate(p, s, this, name_.c_str(), caller);
-    --live_;
-    return;
-  }
   if (hardened_) {  // observe mode: a bad free is reported and dropped, the pool is untouched
     std::size_t slot = 0;
     Violation why{};
@@ -285,6 +255,7 @@ void Pool::deallocate_from(void* p, std::size_t size, const void* caller) noexce
     }
   }
 #if POOLGUARD_CHECKED
+  const std::size_t s = (size == 0) ? 1 : size;
   detail::Registry& reg = detail::Registry::instance();
   const detail::FreeVerdict v = reg.check_free(owner_id_, p, s);
   if (v != detail::FreeVerdict::kOk) {
@@ -292,6 +263,7 @@ void Pool::deallocate_from(void* p, std::size_t size, const void* caller) noexce
   }
   reg.on_free(owner_id_, p, caller);
 #else
+  (void)size;
   (void)caller;
 #endif
   detail::poison(p, slot_user_);
@@ -313,9 +285,6 @@ void Pool::deallocate_from(void* p, std::size_t size, const void* caller) noexce
 const char* Pool::name() const noexcept { return name_.c_str(); }
 
 bool Pool::owns(const void* p) const noexcept {
-  if (detail::field_owns(p)) {
-    return detail::field_owner(p) == this;
-  }
   std::size_t slot = 0;
   Violation why{};
   return slot_of(p, &slot, &why);
@@ -380,25 +349,6 @@ void Pool::release_quarantine() noexcept {
     free_.push_back(q);
   }
 #endif
-}
-
-void Pool::set_sample_every(std::size_t n) noexcept {
-  sample_every_ = n;
-  sample_countdown_ = (n == 0) ? 0 : next_gap();
-}
-
-// Uniform in [1, 2N - 1], so the average gap is N.
-std::size_t Pool::next_gap() noexcept {
-  if (sample_every_ == 1) {
-    return 1;
-  }
-  sample_rng_ ^= sample_rng_ << 13;  // xorshift64
-  sample_rng_ ^= sample_rng_ >> 7;
-  sample_rng_ ^= sample_rng_ << 17;
-  const std::size_t span = detail::mul_overflows(sample_every_, 2)
-                               ? std::numeric_limits<std::size_t>::max()
-                               : 2 * sample_every_ - 1;
-  return 1 + static_cast<std::size_t>(sample_rng_ % span);  // the remainder is < span, so it fits
 }
 
 void Pool::release_all() noexcept {

@@ -2,7 +2,6 @@
 #define POOLGUARD_CHECKED @_pg_checked@
 #define POOLGUARD_ASAN @_pg_asan@
 #define POOLGUARD_VALGRIND @_pg_valgrind@
-#define POOLGUARD_FIELD @_pg_field@
 #define POOLGUARD_HARDENED_DEFAULT @_pg_hardened@
 #define POOLGUARD_VERSION_STRING "@PROJECT_VERSION@"
 

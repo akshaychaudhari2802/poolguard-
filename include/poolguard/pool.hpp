@@ -21,7 +21,6 @@ struct PoolOptions {
                   // constant fits; 0 disables quarantine
   std::size_t redzone = 16;      // checked mode only; rounded up to a multiple of 16
   const char* name = "pool";     // copied; shows in reports
-  std::size_t sample_every = 0;  // field mode (M9): about 1 in N allocations is guarded; 0 = never
   // Hardened mode (M10): catch double, foreign and interior frees on every call. Fast builds only
   // (checked builds already check everything). Default from CMake -DPOOLGUARD_HARDENED=ON.
   bool hardened = POOLGUARD_HARDENED_DEFAULT != 0;
@@ -50,7 +49,6 @@ class Pool {
   std::size_t live_blocks() const noexcept;
   std::size_t capacity_blocks() const noexcept;  // chunks_.size() * blocks_per_chunk
   void release_quarantine() noexcept;  // checked mode: quarantined slots become free; fast: no-op
-  void set_sample_every(std::size_t n) noexcept;  // field mode (M9); 0 turns sampling off
 
  private:
   struct Chunk {
@@ -66,16 +64,15 @@ class Pool {
   // kInteriorPointer. Binary search over sorted_chunks_. Inline (hardened hot path); defined in
   // pool.cpp, its only caller.
   inline bool slot_of(const void* p, std::size_t* slot, Violation* why) const noexcept;
-  // Private helpers (M13): allocate_from's rare cases (a sampled block, an empty free list), out
-  // of line so its common case makes no call, and the tail both share: pop a block, record it.
-  void* allocate_slow(std::size_t s, const void* caller, bool sample) noexcept;
+  // Private helpers (M13): allocate_from's rare case (an empty free list), out of line so its
+  // common case makes no call, and the tail both share: pop a block, record it.
+  void* allocate_slow(std::size_t s, const void* caller) noexcept;
   inline void* pop_block(std::size_t s, const void* caller) noexcept;
   // Private helpers (M13): the 32-bit tag of a call site, and the report of a bad free.
   std::int32_t site_tag(const void* caller) noexcept;
   void report_violation(Violation why, const void* p, std::size_t slot,
                         const void* caller) const noexcept;
   void release_all() noexcept;      // private helper: returns every chunk to upstream
-  std::size_t next_gap() noexcept;  // private helper: field-mode sampling gap
   std::size_t block_size_;
   std::size_t slot_user_;  // align_up(block_size_, kMaxAlign)
   std::size_t redzone_;    // 0 in fast mode
@@ -87,9 +84,6 @@ class Pool {
   std::vector<Chunk> chunks_;
   std::vector<void*> free_;  // stack of free user pointers; capacity >= capacity_blocks()
   std::size_t live_ = 0;
-  std::size_t sample_every_ = 0;  // field mode (M9): these three exist in every build mode
-  std::size_t sample_countdown_ = 0;
-  std::uint64_t sample_rng_ = 0;
   // Hardened mode (M10) and the O(log chunks) owns(): these exist in every build mode.
   struct ChunkRef {
     std::uintptr_t begin, end;
